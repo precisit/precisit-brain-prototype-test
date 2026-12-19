@@ -1,0 +1,1129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071426">
+<title>Pagoda in the Petal Sea</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #071426;
+}
+body {
+  color: #f7f4ee;
+}
+[hidden] {
+  display: none !important;
+}
+#sky, #scene {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#sky {
+  z-index: 0;
+}
+#scene {
+  z-index: 1;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+#scene:active {
+  cursor: grabbing;
+}
+.vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, transparent 35%, rgba(3, 8, 20, .12) 72%, rgba(3, 8, 20, .42) 100%);
+}
+.hud {
+  position: fixed;
+  z-index: 3;
+  top: clamp(22px, 4vw, 52px);
+  left: clamp(22px, 4vw, 58px);
+  max-width: min(520px, calc(100vw - 44px));
+  pointer-events: none;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, .35);
+}
+.eyebrow {
+  margin-bottom: 12px;
+  color: #f4cf72;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(38px, 6vw, 76px);
+  font-weight: 400;
+  letter-spacing: -.055em;
+  line-height: .92;
+}
+h1 span {
+  display: block;
+  margin-top: 8px;
+  color: #ffd1df;
+  font-size: .43em;
+  font-style: italic;
+  letter-spacing: -.025em;
+}
+.subtitle {
+  max-width: 340px;
+  margin: 18px 0 0;
+  color: rgba(247, 244, 238, .72);
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: .025em;
+}
+.badge {
+  position: fixed;
+  z-index: 3;
+  top: clamp(24px, 4vw, 52px);
+  right: clamp(22px, 4vw, 58px);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: rgba(247, 244, 238, .68);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f4cf72;
+  box-shadow: 0 0 14px #f4cf72;
+}
+.controls {
+  position: fixed;
+  z-index: 4;
+  left: clamp(22px, 4vw, 58px);
+  bottom: clamp(22px, 4vw, 48px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+button {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 999px;
+  padding: 10px 15px;
+  background: rgba(8, 20, 38, .42);
+  color: rgba(255, 255, 255, .82);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease;
+}
+button:hover {
+  border-color: rgba(244, 207, 114, .65);
+  background: rgba(20, 39, 58, .72);
+  color: #fff;
+  transform: translateY(-1px);
+}
+button:focus-visible {
+  outline: 2px solid #f4cf72;
+  outline-offset: 3px;
+}
+button.active {
+  border-color: rgba(244, 207, 114, .7);
+  background: rgba(244, 207, 114, .18);
+  color: #ffe7a6;
+}
+.hint {
+  position: fixed;
+  z-index: 3;
+  right: clamp(22px, 4vw, 58px);
+  bottom: clamp(25px, 4vw, 52px);
+  color: rgba(247, 244, 238, .52);
+  font-size: 10px;
+  letter-spacing: .04em;
+  pointer-events: none;
+}
+#loading {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #071426;
+  color: #f4cf72;
+  font-size: 11px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  transition: opacity .7s ease, visibility .7s ease;
+}
+#loading.done {
+  opacity: 0;
+  visibility: hidden;
+}
+#fallback {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 30px;
+  background: #071426;
+  color: #ffd1df;
+  text-align: center;
+  line-height: 1.6;
+}
+@media (max-width: 700px) {
+  .hud {
+    top: 24px;
+    left: 22px;
+  }
+  .subtitle {
+    max-width: 250px;
+    margin-top: 12px;
+    font-size: 11px;
+  }
+  .badge {
+    top: 26px;
+    right: 22px;
+    font-size: 8px;
+    letter-spacing: .1em;
+  }
+  .badge span:last-child {
+    display: none;
+  }
+  .controls {
+    left: 18px;
+    bottom: 18px;
+    gap: 6px;
+  }
+  button {
+    padding: 9px 12px;
+    font-size: 9px;
+  }
+  .hint {
+    display: none;
+  }
+}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="scene" aria-label="Interactive voxel art scene of a pagoda in a colorful garden" tabindex="0">Your browser needs WebGL 2 to display this voxel garden.</canvas>
+<div class="vignette"></div>
+<header class="hud">
+  <div class="eyebrow">Voxel garden · No. 01</div>
+  <h1>Pagoda<span>in the petal sea</span></h1>
+  <p class="subtitle">A tiny floating world of quiet temples, bright blossoms, and living water. Built one colorful cube at a time.</p>
+</header>
+<div class="badge"><span class="badge-dot"></span><span>Live voxel diorama</span></div>
+<div class="controls" aria-label="Scene controls">
+  <button id="night" type="button">Nightfall</button>
+  <button id="rotate" class="active" type="button">Auto orbit</button>
+  <button id="reset" type="button">Reset view</button>
+</div>
+<div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+<div id="loading">Growing the garden</div>
+<div id="fallback" hidden>This scene needs WebGL 2. Please open it in a current version of Chrome with hardware acceleration enabled.</div>
+<script>
+(() => {
+  'use strict';
+  const sky = document.getElementById('sky');
+  const scene = document.getElementById('scene');
+  const loading = document.getElementById('loading');
+  const fallback = document.getElementById('fallback');
+  const nightButton = document.getElementById('night');
+  const rotateButton = document.getElementById('rotate');
+  const resetButton = document.getElementById('reset');
+  const skyContext = sky.getContext('2d');
+  const gl = scene.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
+  if (!gl || !skyContext) {
+    loading.style.display = 'none';
+    fallback.hidden = false;
+    return;
+  }
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  let seed = 0x52b;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function hash(x, z) {
+    const value = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+    return value - Math.floor(value);
+  }
+  const colorCache = new Map();
+  function rgb(hex) {
+    if (!colorCache.has(hex)) {
+      const value = parseInt(hex.slice(1), 16);
+      colorCache.set(hex, [(value >> 16) & 255, (value >> 8) & 255, value & 255].map(v => v / 255));
+    }
+    return colorCache.get(hex);
+  }
+  function mixRgb(a, b, t) {
+    return a.map((value, index) => value + (b[index] - value) * t);
+  }
+  function css(color) {
+    return `rgb(${color.map(value => Math.round(clamp(value, 0, 1) * 255)).join(',')})`;
+  }
+  const data = [];
+  const lights = [];
+  const maxLights = 8;
+  function cube(x, y, z, color, sx = 1, sy = 1, sz = 1, glow = 0, motion = 0, phase = 0) {
+    const c = rgb(color);
+    data.push(x, y, z, c[0], c[1], c[2], sx, sy, sz, glow, motion, phase);
+  }
+  function box(x0, y0, z0, x1, y1, z1, color) {
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        for (let z = z0; z <= z1; z++) {
+          cube(x, y, z, color);
+        }
+      }
+    }
+  }
+  function line(a, b, color, thickness = 0) {
+    const steps = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+    for (let i = 0; i <= steps; i++) {
+      const t = steps ? i / steps : 0;
+      const x = Math.round(a[0] + (b[0] - a[0]) * t);
+      const y = Math.round(a[1] + (b[1] - a[1]) * t);
+      const z = Math.round(a[2] + (b[2] - a[2]) * t);
+      cube(x, y, z, color);
+      if (thickness) {
+        cube(x + 1, y, z, color, .7, .7, .7);
+        cube(x, y, z + 1, color, .7, .7, .7);
+      }
+    }
+  }
+  function blob(cx, cy, cz, rx, ry, rz, palette, chance = .72, size = 1) {
+    for (let x = -Math.ceil(rx); x <= Math.ceil(rx); x++) {
+      for (let y = -Math.ceil(ry); y <= Math.ceil(ry); y++) {
+        for (let z = -Math.ceil(rz); z <= Math.ceil(rz); z++) {
+          const distance = (x * x) / (rx * rx) + (y * y) / (ry * ry) + (z * z) / (rz * rz);
+          if (distance <= 1 && random() < chance * (1 - distance * .18)) {
+            const scale = size * (random() < .13 ? .65 : 1);
+            cube(cx + x, cy + y, cz + z, palette[Math.floor(random() * palette.length)], scale, scale, scale);
+          }
+        }
+      }
+    }
+  }
+  function pond(x, z) {
+    const dx = (x - 13) / 8.5;
+    const dz = (z - 8) / 5.5;
+    return dx * dx + dz * dz < 1 + .1 * Math.sin(x * 1.7 + z * .8);
+  }
+  function isWater(x, z) {
+    return pond(x, z) || (z === 8 && x >= 22 && x <= 29);
+  }
+  function grassColor(x, z, edge) {
+    if (edge > .91) return '#8aa66d';
+    const palette = ['#5fae68', '#69bd72', '#4f9f62', '#7bc77b', '#8acb83'];
+    return palette[Math.floor(hash(x, z) * palette.length)];
+  }
+  function waterColor(x, z) {
+    const palette = ['#2b9eb5', '#38b6c4', '#55cbd0', '#247f9e', '#43b8c5'];
+    return palette[Math.floor(hash(x + 4, z - 3) * palette.length)];
+  }
+  for (let x = -32; x <= 32; x++) {
+    for (let z = -32; z <= 32; z++) {
+      const edge = Math.sqrt((x / 30) ** 2 + (z / 30) ** 2) + .045 * Math.sin(x * .63) + .04 * Math.cos(z * .71);
+      for (let layer = 0; layer < 6; layer++) {
+        if (edge < 1 - layer * .065) {
+          if (layer === 0) {
+            if (isWater(x, z)) {
+              cube(x, 0, z, waterColor(x, z), 1, .22, 1, 0, 2);
+            } else {
+              cube(x, 0, z, grassColor(x, z, edge));
+            }
+          } else {
+            const soil = ['#6b4938', '#59443c', '#3f4650', '#2d3542', '#242c3a', '#1b2434'][layer];
+            cube(x, -layer, z, isWater(x, z) && layer === 1 ? '#254b58' : soil);
+          }
+        }
+      }
+    }
+  }
+  for (let x = -30; x <= 30; x++) {
+    for (let z = -30; z <= 30; z++) {
+      if (!isWater(x, z) && (isWater(x + 1, z) || isWater(x - 1, z) || isWater(x, z + 1) || isWater(x, z - 1))) {
+        cube(x, .58, z, hash(x, z) > .5 ? '#c7b98a' : '#a99b78', 1, .12, 1);
+      }
+    }
+  }
+  for (let x = 22; x <= 29; x++) {
+    for (const z of [7, 9]) {
+      cube(x, .58, z, hash(x, z) > .5 ? '#8d9b83' : '#b4aa83', 1, .16, 1);
+    }
+  }
+  for (let y = -1; y >= -5; y--) {
+    cube(30, y, 8, waterColor(30, y), .82, 1, .82, 0, 2);
+  }
+  cube(30, -5.5, 8, '#b8f4ef', 1.2, .3, 1.2, .1, 2);
+  cube(30, -5.5, 7, '#8de1e4', .7, .25, .7, 0, 2);
+  cube(30, -5.5, 9, '#8de1e4', .7, .25, .7, 0, 2);
+  function roof(cx, cz, y, radius, edge, inner) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        const border = Math.abs(dx) === radius || Math.abs(dz) === radius;
+        const corner = Math.abs(dx) === radius && Math.abs(dz) === radius;
+        let color = border ? edge : inner;
+        if (corner || (border && (dx + dz) % 4 === 0)) color = '#d8ae5f';
+        cube(cx + dx, y, cz + dz, color);
+      }
+    }
+    if (radius >= 4) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          cube(cx + sx * (radius + 1), y + 1, cz + sz * (radius + 1), edge, .7, .7, .7);
+          cube(cx + sx * (radius + 1), y + 2, cz + sz * (radius + 1), '#e7b85c', .35, .35, .35, .2);
+        }
+      }
+    }
+  }
+  function lantern(x, z, baseY = .5) {
+    cube(x, baseY + .25, z, '#59616b', 1.15, .5, 1.15);
+    cube(x, baseY + .85, z, '#3b3540', .55, 1, .55);
+    cube(x, baseY + 1.55, z, '#ffbf69', .75, .75, .75, .65);
+    cube(x, baseY + 1.55, z, '#fff1b8', .38, .48, .38, 1);
+    cube(x, baseY + 2.05, z, '#263f4b', 1.1, .25, 1.1);
+    cube(x, baseY + 2.3, z, '#e7b85c', .25, .35, .25, .2);
+    if (lights.length < maxLights) lights.push({ p: [x, baseY + 1.55, z], c: [1, .55, .18] });
+  }
+  function pagoda() {
+    const cx = 0;
+    const cz = -4;
+    box(cx - 6, 1, cz - 6, cx + 6, 1, cz + 6, '#8b8f9a');
+    box(cx - 5, 2, cz - 5, cx + 5, 2, cz + 5, '#b0a69a');
+    box(cx - 4, 3, cz - 4, cx + 4, 3, cz + 4, '#6b4938');
+    box(cx - 2, .75, cz + 7, cx + 2, .75, cz + 8, '#9b9690');
+    box(cx - 2, 1.25, cz + 6, cx + 2, 1.25, cz + 7, '#b0a69a');
+    for (let y = 4; y <= 7; y++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        for (let dz = -3; dz <= 3; dz++) {
+          if (Math.abs(dx) !== 3 && Math.abs(dz) !== 3) continue;
+          const corner = Math.abs(dx) === 3 && Math.abs(dz) === 3;
+          const middle = dx === 0 || dz === 0;
+          let color = corner || middle ? '#a83f4f' : '#f1d6a0';
+          if ((Math.abs(dx) === 3 && Math.abs(dz) === 1) || (Math.abs(dz) === 3 && Math.abs(dx) === 1)) color = '#173f4b';
+          if (dz === 3 && dx === 0) color = '#4b2d35';
+          if (dz === 3 && Math.abs(dx) === 1) color = '#d8ae5f';
+          cube(cx + dx, y, cz + dz, color);
+        }
+      }
+    }
+    cube(cx, 4, cz, '#d8ae5f', 1.5, 1, 1, .2);
+    cube(cx, 5, cz, '#a83f4f', .8, 1, .8);
+    cube(cx, 5, cz + 3.55, '#f4cf72', .16, .16, .16, .3);
+    roof(cx, cz, 8, 6, '#1b6670', '#123f4d');
+    roof(cx, cz, 9, 5, '#2b8790', '#174f59');
+    roof(cx, cz, 10, 4, '#3b9aa0', '#1b6670');
+    box(cx - 2, 11, cz - 2, cx + 2, 11, cz + 2, '#6b4938');
+    for (let y = 12; y <= 14; y++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
+          const corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+          const middle = dx === 0 || dz === 0;
+          let color = corner || middle ? '#a83f4f' : '#f1d6a0';
+          if ((Math.abs(dx) === 2 && Math.abs(dz) === 1) || (Math.abs(dz) === 2 && Math.abs(dx) === 1)) color = '#173f4b';
+          cube(cx + dx, y, cz + dz, color);
+        }
+      }
+    }
+    roof(cx, cz, 15, 5, '#285f78', '#173f59');
+    roof(cx, cz, 16, 4, '#3b8fa0', '#1b6670');
+    roof(cx, cz, 17, 3, '#55b4b2', '#247f8e');
+    box(cx - 1, 18, cz - 1, cx + 1, 18, cz + 1, '#6b4938');
+    for (let y = 19; y <= 20; y++) {
+      for (const dx of [-1, 1]) {
+        for (const dz of [-1, 1]) cube(cx + dx, y, cz + dz, '#a83f4f');
+      }
+      for (const d of [-1, 0, 1]) {
+        cube(cx + d, y, cz - 1, '#d8ae5f', .7, .7, .7);
+        cube(cx + d, y, cz + 1, '#d8ae5f', .7, .7, .7);
+        cube(cx - 1, y, cz + d, '#d8ae5f', .7, .7, .7);
+        cube(cx + 1, y, cz + d, '#d8ae5f', .7, .7, .7);
+      }
+    }
+    roof(cx, cz, 21, 4, '#285f78', '#173f59');
+    roof(cx, cz, 22, 3, '#3b8fa0', '#1b6670');
+    roof(cx, cz, 23, 2, '#55b4b2', '#247f8e');
+    cube(cx, 24, cz, '#e7b85c', 1, 1, 1, .25);
+    cube(cx, 25, cz, '#f4cf72', .8, .8, .8, .3);
+    cube(cx, 26, cz, '#e7b85c', .6, 1, .6, .35);
+    cube(cx, 27, cz, '#f4cf72', .4, 1, .4, .45);
+    cube(cx, 28, cz, '#fff1b8', .25, .8, .25, .6);
+    cube(cx, 29, cz, '#fff1b8', .15, .5, .15, .8);
+    for (const sx of [-1, 1]) {
+      for (let y = 4; y <= 7; y++) cube(cx + sx * 2, y, cz + 4, '#a83f4f', .55, 1, .18);
+      cube(cx + sx * 2, 6, cz + 4.12, '#f4cf72', .25, .25, .12, .2);
+      lantern(cx + sx * 5, cz + 5, 2.5);
+      lantern(cx + sx * 5, cz - 5, 2.5);
+      for (const sz of [-1, 1]) {
+        cube(cx + sx * 5, 7, cz + sz * 5, '#d8ae5f', .15, 1, .15);
+        cube(cx + sx * 5, 6, cz + sz * 5, '#ffbf69', .45, .45, .45, .7);
+      }
+    }
+    lantern(cx - 5, cz, 2.5);
+    lantern(cx + 5, cz, 2.5);
+  }
+  pagoda();
+  function tree(x, z, type, height) {
+    const trunk = type === 'pine' ? '#6b4938' : '#76503b';
+    for (let y = 1; y <= height; y++) {
+      const width = type === 'pine' ? .75 : .85;
+      cube(x, y, z, trunk, width, 1, width);
+    }
+    const tips = [];
+    const count = type === 'pine' ? 4 : 6;
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.399 + random() * .7;
+      const by = Math.floor(height * (.42 + random() * .42));
+      const length = 2.5 + random() * 3;
+      const tx = Math.round(x + Math.cos(angle) * length);
+      const tz = Math.round(z + Math.sin(angle) * length);
+      const ty = Math.min(height + 2, by + 2 + Math.floor(random() * 3));
+      line([x, by, z], [tx, ty, tz], trunk);
+      tips.push([tx, ty, tz]);
+    }
+    if (type === 'cherry' || type === 'maple') {
+      const palette = type === 'cherry' ? ['#ff8fbd', '#ffc0d9', '#fff0f6', '#e86fa5', '#f7a8c8', '#8fc47d'] : ['#e76f51', '#f4a261', '#ffd166', '#c94c4c', '#ef8354', '#7fa65a'];
+      for (const tip of tips) blob(tip[0], tip[1], tip[2], 3 + random() * 2, 2 + random() * 2, 3 + random() * 2, palette, .72);
+      blob(x, height + 1, z, 4, 3, 4, palette, .68);
+      for (let i = 0; i < 18; i++) {
+        const tip = tips[i % tips.length];
+        cube(tip[0] + Math.round((random() - .5) * 6), tip[1] + Math.round(random() * 3), tip[2] + Math.round((random() - .5) * 6), type === 'cherry' ? '#fff0f6' : '#ffd166', .35, .35, .35);
+      }
+    } else if (type === 'pine') {
+      const palette = ['#174f59', '#1f6654', '#2d7d5b', '#3b9162', '#245b50'];
+      for (let y = height - 5; y <= height + 4; y++) {
+        const radius = Math.max(0, Math.round((height + 4 - y) * .65));
+        for (let dx = -radius; dx <= radius; dx++) {
+          for (let dz = -radius; dz <= radius; dz++) {
+            if (dx * dx + dz * dz <= radius * radius + 1 && random() > .12) {
+              cube(x + dx, y, z + dz, palette[Math.floor(random() * palette.length)]);
+            }
+          }
+        }
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const angle = random() * 6.28;
+      cube(x + Math.round(Math.cos(angle) * 1.5), .65, z + Math.round(Math.sin(angle) * 1.5), '#6b4938', .7, .25, .7);
+    }
+  }
+  const cherryTrees = [[-15, -12, 13], [15, -15, 14], [-18, 13, 12], [20, 17, 13]];
+  for (const [x, z, height] of cherryTrees) tree(x, z, 'cherry', height);
+  tree(-10, 17, 'maple', 11);
+  tree(21, -3, 'maple', 12);
+  tree(-21, -3, 'pine', 15);
+  tree(8, -18, 'pine', 14);
+  function bamboo(x, z) {
+    for (let i = 0; i < 7; i++) {
+      const bx = x + Math.round((random() - .5) * 5);
+      const bz = z + Math.round((random() - .5) * 5);
+      const height = 7 + Math.floor(random() * 7);
+      for (let y = 1; y <= height; y++) {
+        cube(bx, y, bz, y % 3 === 0 ? '#3d8b5f' : '#69b86b', .35, 1, .35);
+        if (y === height || random() < .12) {
+          cube(bx + (random() > .5 ? 1 : -1), y, bz, '#8bd17c', 1, .15, .5);
+          cube(bx, y, bz + (random() > .5 ? 1 : -1), '#5da66a', .5, .15, 1);
+        }
+      }
+    }
+  }
+  bamboo(-24, 5);
+  bamboo(24, 3);
+  bamboo(-7, -20);
+  function flower(x, z, color) {
+    cube(x, .8, z, '#3d8b5f', .15, .6, .15);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      cube(x + dx * .35, 1.15, z + dz * .35, color, .35, .25, .35);
+    }
+    cube(x, 1.2, z, '#f4cf72', .22, .22, .22, .1);
+  }
+  function gardenBed(cx, cz, rx, rz) {
+    const palette = ['#ff8fbd', '#ffd166', '#f4a261', '#fff0f6', '#b892ff', '#ef8354'];
+    for (let x = -rx; x <= rx; x++) {
+      for (let z = -rz; z <= rz; z++) {
+        if ((x * x) / (rx * rx) + (z * z) / (rz * rz) > 1) continue;
+        cube(cx + x, .58, cz + z, hash(cx + x, cz + z) > .5 ? '#6b4938' : '#76503b', 1, .12, 1);
+        if (random() < .42) flower(cx + x, cz + z, palette[Math.floor(random() * palette.length)]);
+      }
+    }
+  }
+  gardenBed(-9, 7, 3, 2);
+  gardenBed(8, 19, 3, 2);
+  gardenBed(-11, -1, 2, 3);
+  gardenBed(9, -10, 2, 2);
+  function pathStone(x, z) {
+    const palette = ['#a9a5a0', '#b8b0a4', '#8f969b', '#c2b8a6'];
+    cube(x, .58, z, palette[Math.floor(hash(x, z) * palette.length)], 1, .12, 1);
+  }
+  for (let z = 3; z <= 28; z++) {
+    for (let x = -1; x <= 1; x++) {
+      if (random() > .08) pathStone(x, z);
+    }
+  }
+  for (let x = 1; x <= 4; x++) {
+    for (let z = 7; z <= 9; z++) pathStone(x, z);
+  }
+  for (let x = 22; x <= 25; x++) {
+    for (let z = 10; z <= 12; z++) if (random() > .25) pathStone(x, z);
+  }
+  for (let i = 0; i < 90; i++) {
+    const angle = random() * 6.28;
+    const radius = 3 + random() * 24;
+    const x = Math.round(Math.cos(angle) * radius);
+    const z = Math.round(Math.sin(angle) * radius);
+    if (!isWater(x, z) && Math.abs(x) > 3 || z < -11) {
+      if (random() < .55) flower(x, z, ['#ff8fbd', '#ffd166', '#b892ff', '#fff0f6'][Math.floor(random() * 4)]);
+      else cube(x, .72, z, '#8bd17c', .2, .45, .2);
+    }
+  }
+  function rock(x, z, size) {
+    const palette = ['#59616b', '#7b8790', '#8d9b83', '#6f7780'];
+    for (let i = 0; i < 5 + size * 2; i++) {
+      const dx = Math.round((random() - .5) * size * 2);
+      const dz = Math.round((random() - .5) * size * 2);
+      const scale = .5 + random() * size * .45;
+      cube(x + dx, .55 + scale * .35, z + dz, palette[Math.floor(random() * palette.length)], scale, scale * .7, scale);
+      if (random() < .25) cube(x + dx, .9 + scale * .5, z + dz, '#8bd17c', .25, .25, .25);
+    }
+  }
+  rock(-23, 18, 2);
+  rock(24, -10, 2);
+  rock(-7, 23, 1);
+  rock(5, 4, 1);
+  rock(20, 13, 1);
+  for (let i = 0; i < 18; i++) {
+    const angle = random() * 6.28;
+    const x = Math.round(13 + Math.cos(angle) * (7 + random() * 2));
+    const z = Math.round(8 + Math.sin(angle) * (4 + random() * 2));
+    if (!isWater(x, z)) rock(x, z, .5);
+  }
+  function bridge() {
+    for (let x = 4; x <= 22; x++) {
+      const t = (x - 4) / 18;
+      const y = 1 + Math.round(Math.sin(t * Math.PI) * 2);
+      for (const z of [7, 8, 9]) cube(x, y, z, hash(x, z) > .5 ? '#9a6247' : '#b47a52', 1, .35, 1);
+      for (const z of [6, 10]) {
+        cube(x, y + 1, z, '#6b4938', 1, .25, 1);
+        if (x % 3 === 0 || x === 4 || x === 22) {
+          cube(x, y + 1.5, z, '#a83f4f', .45, 1, .45);
+          cube(x, y + 2.1, z, '#e7b85c', .55, .25, .55, .1);
+        }
+      }
+    }
+  }
+  bridge();
+  const lotus = [[10, 5], [16, 10], [18, 6], [8, 11], [15, 4]];
+  for (const [x, z] of lotus) {
+    cube(x, .18, z, '#4f9f62', 1.2, .12, 1.2);
+    cube(x, .35, z, '#ff8fbd', .45, .3, .45);
+    cube(x + .45, .35, z, '#fff0f6', .3, .25, .3);
+    cube(x - .45, .35, z, '#ffc0d9', .3, .25, .3);
+  }
+  const koi = [[11, 10, '#ff8c42'], [16, 5, '#fff0f6'], [19, 9, '#e76f51'], [9, 7, '#ffd166'], [17, 12, '#f4a261']];
+  for (const [x, z, color] of koi) cube(x, .18, z, color, .65, .12, .35, 0, 4, random() * 6.28);
+  for (const [x, z] of [[-3, 6], [3, 12], [-3, 18], [3, 24], [23, 12], [-5, 25]]) lantern(x, z);
+  function torii(x, z) {
+    for (const sx of [-1, 1]) {
+      cube(x + sx * 4, .75, z, '#7b3540', 1.2, .5, 1.2);
+      cube(x + sx * 4, 3, z, '#b84a52', .8, 5, .8);
+      cube(x + sx * 4, 5.5, z, '#d8ae5f', 1, .25, 1);
+    }
+    box(x - 5, 6, z - 1, x + 5, 6, z + 1, '#a83f4f');
+    box(x - 4, 5, z, x + 4, 5, z, '#d8ae5f');
+    cube(x, 6.5, z, '#263f4b', 2, .4, 1.4);
+  }
+  torii(0, 25);
+  for (let i = 0; i < 120; i++) {
+    const tree = cherryTrees[i % cherryTrees.length];
+    const angle = random() * 6.28;
+    const radius = 2 + random() * 5;
+    const color = ['#ff8fbd', '#ffc0d9', '#fff0f6'][Math.floor(random() * 3)];
+    cube(tree[0] + Math.cos(angle) * radius, 0, tree[1] + Math.sin(angle) * radius, color, .18, .08, .28, 0, 1, random() * 6.28);
+  }
+  for (let i = 0; i < 38; i++) {
+    const angle = random() * 6.28;
+    const radius = 9 + random() * 18;
+    cube(Math.cos(angle) * radius, 1 + random() * 5, Math.sin(angle) * radius, '#fff3a6', .16, .16, .16, 1, 3, random() * 6.28);
+  }
+  for (let i = 0; i < 14; i++) {
+    cube(30 + (random() - .5) * 2, -4 + random() * 3, 8 + (random() - .5) * 2, '#d8ffff', .18, .18, .18, .5, 3, random() * 6.28);
+  }
+  const vertexSource = `#version 300 es
+  layout(location=0) in vec3 aPosition;
+  layout(location=1) in vec3 aNormal;
+  layout(location=2) in vec3 iPosition;
+  layout(location=3) in vec3 iColor;
+  layout(location=4) in vec3 iScale;
+  layout(location=5) in float iEmissive;
+  layout(location=6) in float iMotion;
+  layout(location=7) in float iPhase;
+  uniform mat4 uViewProj;
+  uniform float uTime;
+  out vec3 vNormal;
+  out vec3 vWorld;
+  out vec3 vColor;
+  out float vEmissive;
+  out float vMotion;
+  void main() {
+    vec3 p = aPosition * iScale;
+    vec3 world = iPosition;
+    float a = uTime * 1.4 + iPhase * 6.2831;
+    if (iMotion > .5 && iMotion < 1.5) {
+      p.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xz;
+      world.x += sin(uTime * .7 + iPhase * 6.2831) * 1.5;
+      world.z += cos(uTime * .55 + iPhase * 6.2831) * 1.2;
+      world.y = 1.0 + mod(18.0 - uTime * (.5 + fract(iPhase) * .5) + iPhase * 13.0, 18.0);
+    } else if (iMotion > 1.5 && iMotion < 2.5) {
+      world.y += sin(uTime * 2.0 + world.x * .8 + world.z * .6) * .08;
+    } else if (iMotion > 2.5 && iMotion < 3.5) {
+      world += vec3(sin(uTime * .8 + iPhase * 6.2831) * 1.5, sin(uTime * 1.1 + iPhase * 4.0) * .8, cos(uTime * .7 + iPhase * 6.2831) * 1.5);
+    } else if (iMotion > 3.5) {
+      world.x += sin(uTime * .3 + iPhase * 6.2831) * 2.0;
+      world.z += cos(uTime * .3 + iPhase * 6.2831) * 1.5;
+    }
+    world += p;
+    vNormal = aNormal;
+    vWorld = world;
+    vColor = iColor;
+    vEmissive = iEmissive;
+    vMotion = iMotion;
+    gl_Position = uViewProj * vec4(world, 1.0);
+  }`;
+  const fragmentSource = `#version 300 es
+  precision highp float;
+  in vec3 vNormal;
+  in vec3 vWorld;
+  in vec3 vColor;
+  in float vEmissive;
+  in float vMotion;
+  uniform vec3 uSunDir;
+  uniform vec3 uCamera;
+  uniform vec3 uFogColor;
+  uniform float uNight;
+  uniform float uTime;
+  uniform vec3 uLightPos[8];
+  uniform vec3 uLightColor[8];
+  out vec4 outColor;
+  void main() {
+    vec3 n = normalize(vNormal);
+    vec3 sunDir = normalize(uSunDir);
+    float diff = max(dot(n, sunDir), 0.0);
+    float skyLight = max(n.y, 0.0) * .15;
+    vec3 sun = mix(vec3(1.0, .83, .62), vec3(.35, .48, .85), uNight);
+    vec3 ambient = mix(vec3(.42, .48, .55), vec3(.12, .18, .32), uNight);
+    vec3 color = vColor * (ambient + sun * (.25 + .75 * diff) + skyLight);
+    for (int i = 0; i < 8; i++) {
+      vec3 toLight = uLightPos[i] - vWorld;
+      float distanceToLight = length(toLight);
+      float attenuation = 1.0 / (1.0 + distanceToLight * distanceToLight * .12);
+      float lightDiff = max(dot(n, normalize(toLight + vec3(.0001))), 0.0);
+      color += vColor * uLightColor[i] * attenuation * (.15 + .85 * lightDiff) * mix(.35, 1.0, uNight);
+    }
+    if (vMotion > 1.5 && vMotion < 2.5) {
+      float ripple = sin(uTime * 2.0 + vWorld.x * .8 + vWorld.z * .6);
+      color = mix(color, vec3(.25, .75, .85), .25 + .12 * ripple);
+      vec3 viewDir = normalize(uCamera - vWorld);
+      vec3 reflection = reflect(-sunDir, n);
+      color += vec3(.65, .95, 1.0) * pow(max(dot(reflection, viewDir), 0.0), 24.0) * .5;
+    }
+    color += vColor * vEmissive * (1.2 + .8 * uNight);
+    float distanceToCamera = length(vWorld - uCamera);
+    float fog = 1.0 - exp(-distanceToCamera * .009);
+    color = mix(color, uFogColor, fog * .45);
+    color = color / (color + vec3(.35)) * 1.25;
+    outColor = vec4(pow(max(color, 0.0), vec3(.85)), 1.0);
+  }`;
+  function makeShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      loading.style.display = 'none';
+      fallback.hidden = false;
+      throw new Error(gl.getShaderInfoLog(shader));
+    }
+    return shader;
+  }
+  const program = gl.createProgram();
+  gl.attachShader(program, makeShader(gl.VERTEX_SHADER, vertexSource));
+  gl.attachShader(program, makeShader(gl.FRAGMENT_SHADER, fragmentSource));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    loading.style.display = 'none';
+    fallback.hidden = false;
+    throw new Error(gl.getProgramInfoLog(program));
+  }
+  const faces = [
+    { n: [1, 0, 0], v: [[.5, -.5, .5], [.5, -.5, -.5], [.5, .5, -.5], [.5, .5, .5]] },
+    { n: [-1, 0, 0], v: [[-.5, -.5, -.5], [-.5, -.5, .5], [-.5, .5, .5], [-.5, .5, -.5]] },
+    { n: [0, 1, 0], v: [[-.5, .5, .5], [.5, .5, .5], [.5, .5, -.5], [-.5, .5, -.5]] },
+    { n: [0, -1, 0], v: [[-.5, -.5, -.5], [.5, -.5, -.5], [.5, -.5, .5], [-.5, -.5, .5]] },
+    { n: [0, 0, 1], v: [[-.5, -.5, .5], [.5, -.5, .5], [.5, .5, .5], [-.5, .5, .5]] },
+    { n: [0, 0, -1], v: [[.5, -.5, -.5], [-.5, -.5, -.5], [-.5, .5, -.5], [.5, .5, -.5]] }
+  ];
+  const vertices = [];
+  for (const face of faces) {
+    for (const index of [0, 1, 2, 0, 2, 3]) {
+      vertices.push(...face.v[index], ...face.n);
+    }
+  }
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vertexBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+  gl.vertexAttribDivisor(0, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+  gl.vertexAttribDivisor(1, 0);
+  const instanceBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  const instanceStride = 48;
+  const attributes = [
+    [2, 3, 0],
+    [3, 3, 12],
+    [4, 3, 24],
+    [5, 1, 36],
+    [6, 1, 40],
+    [7, 1, 44]
+  ];
+  for (const [location, size, offset] of attributes) {
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, instanceStride, offset);
+    gl.vertexAttribDivisor(location, 1);
+  }
+  gl.bindVertexArray(null);
+  const uniforms = {
+    viewProj: gl.getUniformLocation(program, 'uViewProj'),
+    time: gl.getUniformLocation(program, 'uTime'),
+    sun: gl.getUniformLocation(program, 'uSunDir'),
+    camera: gl.getUniformLocation(program, 'uCamera'),
+    fog: gl.getUniformLocation(program, 'uFogColor'),
+    night: gl.getUniformLocation(program, 'uNight'),
+    lightPos: gl.getUniformLocation(program, 'uLightPos[0]'),
+    lightColor: gl.getUniformLocation(program, 'uLightColor[0]')
+  };
+  const lightPositions = new Float32Array(maxLights * 3);
+  const lightColors = new Float32Array(maxLights * 3);
+  lights.forEach((light, index) => {
+    lightPositions.set(light.p, index * 3);
+    lightColors.set(light.c, index * 3);
+  });
+  gl.useProgram(program);
+  gl.uniform3fv(uniforms.lightPos, lightPositions);
+  gl.uniform3fv(uniforms.lightColor, lightColors);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.disable(gl.CULL_FACE);
+  gl.clearColor(0, 0, 0, 0);
+  function perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+  function normalize(vector) {
+    const length = Math.hypot(...vector) || 1;
+    return vector.map(value => value / length);
+  }
+  function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  function dot(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  }
+  function lookAt(eye, center, up) {
+    const z = normalize(eye.map((value, index) => value - center[index]));
+    const x = normalize(cross(up, z));
+    const y = cross(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+    ]);
+  }
+  function multiply(a, b) {
+    const result = new Float32Array(16);
+    for (let column = 0; column < 4; column++) {
+      for (let row = 0; row < 4; row++) {
+        result[column * 4 + row] = a[row] * b[column * 4] + a[4 + row] * b[column * 4 + 1] + a[8 + row] * b[column * 4 + 2] + a[12 + row] * b[column * 4 + 3];
+      }
+    }
+    return result;
+  }
+  let width = innerWidth;
+  let height = innerHeight;
+  let dpr = 1;
+  let yaw = .72;
+  let pitch = .58;
+  let distance = 92;
+  let auto = true;
+  let night = 0;
+  let targetNight = 0;
+  const target = [0, 7, 0];
+  const stars = Array.from({ length: 130 }, (_, index) => ({
+    x: hash(index + 2, 4),
+    y: hash(index + 8, 9) * .78,
+    size: .4 + hash(index, 12) * 1.4,
+    phase: hash(index, 18) * 6.28
+  }));
+  function resize() {
+    width = innerWidth;
+    height = innerHeight;
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    sky.width = Math.round(width * dpr);
+    sky.height = Math.round(height * dpr);
+    scene.width = Math.round(width * dpr);
+    scene.height = Math.round(height * dpr);
+    skyContext.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gl.viewport(0, 0, scene.width, scene.height);
+  }
+  function drawSky(time) {
+    const top = mixRgb(rgb('#78c9ef'), rgb('#061225'), night);
+    const bottom = mixRgb(rgb('#f7d6b0'), rgb('#182b4d'), night);
+    const gradient = skyContext.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, css(top));
+    gradient.addColorStop(1, css(bottom));
+    skyContext.fillStyle = gradient;
+    skyContext.fillRect(0, 0, width, height);
+    if (night < .85) {
+      const alpha = 1 - night;
+      const sunX = width * .18;
+      const sunY = height * .18;
+      const glow = skyContext.createRadialGradient(sunX, sunY, 0, sunX, sunY, 110);
+      glow.addColorStop(0, `rgba(255,244,190,${.55 * alpha})`);
+      glow.addColorStop(1, 'rgba(255,244,190,0)');
+      skyContext.fillStyle = glow;
+      skyContext.fillRect(sunX - 110, sunY - 110, 220, 220);
+      skyContext.globalAlpha = alpha;
+      skyContext.fillStyle = '#fff4be';
+      skyContext.beginPath();
+      skyContext.arc(sunX, sunY, 24, 0, Math.PI * 2);
+      skyContext.fill();
+      skyContext.globalAlpha = 1;
+    }
+    if (night > .05) {
+      const alpha = night;
+      const moonX = width * .78;
+      const moonY = height * .18;
+      const glow = skyContext.createRadialGradient(moonX, moonY, 0, moonX, moonY, 100);
+      glow.addColorStop(0, `rgba(197,225,255,${.28 * alpha})`);
+      glow.addColorStop(1, 'rgba(197,225,255,0)');
+      skyContext.fillStyle = glow;
+      skyContext.fillRect(moonX - 100, moonY - 100, 200, 200);
+      skyContext.globalAlpha = alpha;
+      skyContext.fillStyle = '#e5f2ff';
+      skyContext.beginPath();
+      skyContext.arc(moonX, moonY, 22, 0, Math.PI * 2);
+      skyContext.fill();
+      skyContext.fillStyle = '#b8cbe0';
+      skyContext.beginPath();
+      skyContext.arc(moonX - 7, moonY - 5, 4, 0, Math.PI * 2);
+      skyContext.arc(moonX + 8, moonY + 7, 3, 0, Math.PI * 2);
+      skyContext.fill();
+      skyContext.globalAlpha = 1;
+    }
+    for (const star of stars) {
+      const alpha = night * (.35 + .65 * (.5 + .5 * Math.sin(time * 1.5 + star.phase)));
+      if (alpha <= .01) continue;
+      skyContext.globalAlpha = alpha;
+      skyContext.fillStyle = '#e5f2ff';
+      skyContext.beginPath();
+      skyContext.arc(star.x * width, star.y * height, star.size, 0, Math.PI * 2);
+      skyContext.fill();
+    }
+    skyContext.globalAlpha = 1;
+    const cloudColor = mixRgb(rgb('#ffffff'), rgb('#8ba4c4'), night);
+    for (let i = 0; i < 5; i++) {
+      const x = ((i * 317 + time * (3 + i)) % (width + 300)) - 150;
+      const y = height * (.12 + i * .075);
+      const cloud = skyContext.createRadialGradient(x, y, 0, x, y, 100 + i * 12);
+      cloud.addColorStop(0, css(cloudColor).replace('rgb', 'rgba').replace(')', `,${.1 + .05 * (1 - night)})`));
+      cloud.addColorStop(1, 'rgba(255,255,255,0)');
+      skyContext.fillStyle = cloud;
+      skyContext.fillRect(x - 130, y - 60, 260, 120);
+    }
+    const mountain = mixRgb(rgb('#6b9b8d'), rgb('#101c35'), night);
+    skyContext.fillStyle = css(mountain);
+    skyContext.globalAlpha = .42;
+    skyContext.beginPath();
+    skyContext.moveTo(0, height * .78);
+    for (let x = 0; x <= width; x += width / 12) {
+      skyContext.lineTo(x, height * (.68 + hash(x, 3) * .12));
+    }
+    skyContext.lineTo(width, height);
+    skyContext.lineTo(0, height);
+    skyContext.closePath();
+    skyContext.fill();
+    skyContext.globalAlpha = 1;
+  }
+  function camera() {
+    const aspect = width / height;
+    const adjustedDistance = distance * (aspect < .8 ? 1.18 : 1);
+    const cp = Math.cos(pitch);
+    const eye = [
+      target[0] + Math.sin(yaw) * cp * adjustedDistance,
+      target[1] + Math.sin(pitch) * adjustedDistance,
+      target[2] + Math.cos(yaw) * cp * adjustedDistance
+    ];
+    const view = lookAt(eye, target, [0, 1, 0]);
+    const projection = perspective(42 * Math.PI / 180, aspect, .1, 300);
+    return { eye, viewProj: multiply(projection, view) };
+  }
+  function resetView() {
+    yaw = .72;
+    pitch = .58;
+    distance = 92;
+    target[0] = 0;
+    target[1] = 7;
+    target[2] = 0;
+    auto = true;
+    rotateButton.textContent = 'Auto orbit';
+    rotateButton.classList.add('active');
+  }
+  nightButton.addEventListener('click', () => {
+    targetNight = targetNight > .5 ? 0 : 1;
+    nightButton.textContent = targetNight ? 'Daybreak' : 'Nightfall';
+    nightButton.classList.toggle('active', targetNight === 1);
+  });
+  rotateButton.addEventListener('click', () => {
+    auto = !auto;
+    rotateButton.textContent = auto ? 'Auto orbit' : 'Manual orbit';
+    rotateButton.classList.toggle('active', auto);
+  });
+  resetButton.addEventListener('click', resetView);
+  const pointers = new Map();
+  let drag = null;
+  let pinch = 0;
+  scene.addEventListener('pointerdown', event => {
+    scene.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) drag = { x: event.clientX, y: event.clientY, button: event.button, shift: event.shiftKey };
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+      drag = null;
+    }
+  });
+  scene.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId)) return;
+    const previous = pointers.get(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const nextPinch = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) distance = clamp(distance * pinch / nextPinch, 38, 160);
+      pinch = nextPinch;
+      return;
+    }
+    if (!drag) return;
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    if (drag.button === 2 || drag.shift) {
+      const scale = distance * .0015;
+      const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+      const forward = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+      target[0] += (-dx * right[0] + dy * forward[0]) * scale;
+      target[2] += (-dx * right[2] + dy * forward[2]) * scale;
+      target[1] += dy * scale * .5;
+    } else {
+      yaw -= dx * .005;
+      pitch = clamp(pitch + dy * .005, .12, 1.35);
+    }
+  });
+  function releasePointer(event) {
+    pointers.delete(event.pointerId);
+    pinch = 0;
+    if (pointers.size === 1) {
+      const [remaining] = [...pointers.values()];
+      drag = { x: remaining.x, y: remaining.y, button: 0, shift: false };
+    } else {
+      drag = null;
+    }
+  }
+  scene.addEventListener('pointerup', releasePointer);
+  scene.addEventListener('pointercancel', releasePointer);
+  scene.addEventListener('contextmenu', event => event.preventDefault());
+  scene.addEventListener('wheel', event => {
+    event.preventDefault();
+    distance = clamp(distance * Math.exp(event.deltaY * .001), 38, 160);
+  }, { passive: false });
+  window.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft') yaw += .08;
+    if (event.key === 'ArrowRight') yaw -= .08;
+    if (event.key === 'ArrowUp') pitch = clamp(pitch - .06, .12, 1.35);
+    if (event.key === 'ArrowDown') pitch = clamp(pitch + .06, .12, 1.35);
+    if (event.key === '+' || event.key === '=') distance = clamp(distance - 5, 38, 160);
+    if (event.key === '-') distance = clamp(distance + 5, 38, 160);
+    if (event.key === '0') resetView();
+  });
+  window.addEventListener('resize', resize);
+  resize();
+  let firstFrame = true;
+  let previousTime = 0;
+  function frame(milliseconds) {
+    const time = milliseconds * .001;
+    const delta = Math.min(.05, time - previousTime || .016);
+    previousTime = time;
+    if (auto && !drag && pointers.size < 2) yaw += delta * .055;
+    night += (targetNight - night) * Math.min(1, delta * 3.5);
+    const current = camera();
+    drawSky(time);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(program);
+    gl.bindVertexArray(vao);
+    gl.uniformMatrix4fv(uniforms.viewProj, false, current.viewProj);
+    gl.uniform1f(uniforms.time, time);
+    gl.uniform3fv(uniforms.sun, normalize([-.45, .82, .35]));
+    gl.uniform3fv(uniforms.camera, current.eye);
+    gl.uniform3fv(uniforms.fog, mixRgb(rgb('#b8d9df'), rgb('#101c35'), night));
+    gl.uniform1f(uniforms.night, night);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices.length / 3, data.length / 12);
+    gl.bindVertexArray(null);
+    if (firstFrame) {
+      firstFrame = false;
+      loading.classList.add('done');
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
