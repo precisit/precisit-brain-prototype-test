@@ -37,6 +37,14 @@
   h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin: 0 0 12px; font-weight: 700; }
   .lede { margin: 0; max-width: 70ch; color: var(--ink-dim); font-size: 17px; }
   .lede strong { color: var(--ink); font-weight: 600; }
+  .arena-cta {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin-top: 18px; padding: 9px 16px; border-radius: 8px;
+    background: rgba(84, 205, 228, .14); border: 1px solid rgba(84, 205, 228, .48);
+    color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .arena-cta:hover { background: rgba(84, 205, 228, .24); border-color: var(--sky); transform: translateY(-1px); }
 
   h2 {
     font-size: 13px; letter-spacing: .14em; text-transform: uppercase;
@@ -113,6 +121,7 @@
     <p class="eyebrow">Precisit · prototype tests</p>
     <h1>One-shot tests: one prompt, one HTML file</h1>
     <p class="lede">Every new coding model gets the <strong>same prompt</strong>: a voxel pagoda garden, delivered as a single self-contained HTML file in one generation, with <strong>no fixes</strong> from us. What you see below is exactly what came out of each model.</p>
+    <a class="arena-cta" href="arena.html">Run the Blind A/B Arena (anonymous Elo ranking) →</a>
   </header>
 
   <h2>Local Mac SegKGB models (16 GB – 128 GB) + SOTA reference</h2>
@@ -220,11 +229,22 @@
     <article class="card">
       <a class="shot" href="pagoda-nemochonk-3.52bpw.html"><img src="thumbs/pagoda-nemochonk-3.52bpw.jpg" alt="Sky and mountain backdrop with HUD text but missing 3D voxel pagoda"><span class="badge fail">Fail</span></a>
       <div class="body">
-        <h3><a href="pagoda-nemochonk-3.52bpw.html">Pagoda in the Petal Sea (no voxels rendered)</a></h3>
+        <h3><a href="pagoda-nemochonk-3.52bpw.html">Pagoda in the Petal Sea (original)</a></h3>
         <p class="meta">NemoChonk-Nano-95B <code>3.52bpw</code> · <b>48 GB Mac</b> (39.0 GiB) · 2026-12-19</p>
-        <p class="metrics"><b>0</b> JS errors · <b>0</b> visible voxels (sky backdrop only) · 41.2 KB</p>
-        <p class="note warn">Attempted a raw zero-dependency WebGL2 instanced renderer + separate 2D sky canvas. The 2D sky and HUD render cleanly with 0 JS errors, but the WebGL2 voxel pass produced no visible geometry. Kept unedited as evidence.</p>
+        <p class="metrics"><b>0</b> JS errors · <b>0</b> visible voxels (<code>GL_INVALID_OPERATION</code>) · 41.2 KB</p>
+        <p class="note warn">Single-character bug at line 1118: passed <code>vertices.length / 3</code> (72) instead of <code>/ 6</code> (36) to <code>gl.drawArraysInstanced</code>, silently dropping all 22,068 voxels with 0 JS errors. Kept unedited as evidence.</p>
         <p class="open"><a href="pagoda-nemochonk-3.52bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-nemochonk-3.52bpw-fixed.html"><img src="thumbs/pagoda-nemochonk-3.52bpw-fixed.jpg" alt="Pastel turquoise and gold five-tier voxel pagoda on floating island with cherry blossoms, autumn trees and waterfall"><span class="badge fixed">Fixed</span></a>
+      <div class="body">
+        <h3><a href="pagoda-nemochonk-3.52bpw-fixed.html">Pagoda in the Petal Sea (1-char fix)</a></h3>
+        <p class="meta">NemoChonk-Nano-95B <code>3.52bpw</code> + 1-char fix by us · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>22,068</b> voxels · non-bg <b>99.8 %</b> · <b>50.0k</b> colours · <b>236 ms</b></p>
+        <p class="note">Same zero-dependency raw WebGL2 file with <code>/ 3</code> → <code>/ 6</code> at line 1118. Formally still a one-shot failure, but shows the pastel turquoise/gold pagoda, sakura &amp; autumn trees, torii gate, bamboo, and waterfall underneath.</p>
+        <p class="open"><a href="pagoda-nemochonk-3.52bpw-fixed.html">Open the page →</a></p>
       </div>
     </article>
 

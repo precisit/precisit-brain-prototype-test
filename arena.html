@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Precisit — Pagoda Blind A/B Arena</title>
+<style>
+  :root {
+    --bg: #05212b; --panel: #0b3341; --border: rgba(84, 205, 228, 0.2);
+    --ink: #eaf6fa; --muted: #9db9c4; --sky: #54cde4; --amber: #f7ca00; --green: #4fd69c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.45 "Lato", system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .brand-wrap { display: flex; align-items: center; gap: 14px; }
+  .back-link { color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; }
+  .back-link:hover { color: var(--ink); border-color: var(--sky); }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: 0.02em; }
+  .brand span { color: var(--sky); }
+  .progress { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--muted); }
+  .progress b { color: var(--ink); }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select {
+    background: rgba(255,255,255,0.06); color: var(--ink); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: rgba(84, 205, 228, 0.16); border-color: var(--sky); }
+  button.primary { background: var(--sky); color: #051c24; border-color: var(--sky); }
+  button.primary:hover { filter: brightness(1.08); }
+  button.active { background: rgba(84, 205, 228, 0.24); border-color: var(--sky); color: #fff; }
+  .bar-wrap { height: 4px; background: rgba(255,255,255,0.07); }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--sky), var(--green)); width: 0%; transition: width 0.2s; }
+
+  #arena { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px 18px; min-height: 0; }
+  @media (max-width: 900px) { #arena { grid-template-columns: 1fr; } }
+  .slot { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; min-height: 520px; }
+  .slot-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+  .slot-label { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 13px; color: var(--sky); }
+  .stage { position: relative; flex: 1; background: #04131a; min-height: 460px; }
+  .stage iframe, .stage img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; background: #04131a; }
+
+  .vote-bar { display: flex; justify-content: center; gap: 12px; padding: 12px 18px 18px; background: var(--panel); border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .vote-bar button { padding: 11px 24px; font-size: 15px; border-radius: 9px; }
+  .vote-bar .winA { background: #1d6fa3; border-color: #54cde4; color: #fff; }
+  .vote-bar .winB { background: #1d7a64; border-color: #4fd69c; color: #fff; }
+  .vote-bar .tie { background: rgba(247, 202, 0, 0.14); border-color: var(--amber); color: #ffe788; }
+  .kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; opacity: 0.78; margin-left: 6px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.28); }
+
+  #results { display: none; padding: 24px; max-width: 1120px; margin: 0 auto; width: 100%; }
+  #results h2 { font-size: 24px; margin-bottom: 8px; }
+  #results p.sub { color: var(--muted); margin-bottom: 18px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 22px; background: var(--panel); border-radius: 10px; overflow: hidden; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; font-size: 13.5px; }
+  th { color: var(--sky); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+  td.num, th.num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  td a.model-link { color: var(--ink); text-decoration: none; }
+  td a.model-link:hover { color: var(--sky); text-decoration: underline; }
+  .thumb-mini { width: 76px; height: 48px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 10px; border: 1px solid var(--border); }
+  pre.md { background: #04131a; border: 1px solid var(--border); border-radius: 8px; padding: 14px; overflow-x: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfe8f0; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand-wrap">
+    <a class="back-link" href="index.html">← Gallery</a>
+    <div class="brand">Pagoda <span>Blind A/B Arena</span></div>
+  </div>
+  <div class="progress" id="progress">Loading…</div>
+  <div class="toolbar">
+    <select id="poolSelect" title="Model pool">
+      <option value="12">12 Models incl. Ox Alpha &amp; DeepSeek 1214 (66 pairs)</option>
+      <option value="10">10 Local Shootout + Neon Ref (45 pairs)</option>
+    </select>
+    <button id="modeBtn" class="active" title="Switch between live interactive 3D and fast static screenshots">Mode: Live 3D</button>
+    <button id="undoBtn">Undo <span class="kbd">Z</span></button>
+    <button id="resetBtn">Reset</button>
+  </div>
+</header>
+<div class="bar-wrap"><div class="bar-fill" id="barFill"></div></div>
+
+<main id="arena">
+  <section class="slot">
+    <div class="slot-head">
+      <span class="slot-label">Candidate A (Left)</span>
+      <button onclick="toggleFullscreen('stageA')" title="Inspect fullscreen without revealing model name">Fullscreen</button>
+    </div>
+    <div class="stage" id="stageA"></div>
+  </section>
+  <section class="slot">
+    <div class="slot-head">
+      <span class="slot-label">Candidate B (Right)</span>
+      <button onclick="toggleFullscreen('stageB')" title="Inspect fullscreen without revealing model name">Fullscreen</button>
+    </div>
+    <div class="stage" id="stageB"></div>
+  </section>
+</main>
+
+<div class="vote-bar" id="voteBar">
+  <button class="winA" onclick="vote('A')">A is better <span class="kbd">A / ←</span></button>
+  <button class="tie" onclick="vote('T')">Tie <span class="kbd">T</span></button>
+  <button class="winB" onclick="vote('B')">B is better <span class="kbd">D / →</span></button>
+</div>
+
+<section id="results">
+  <h2>Blind Arena Results (Unblinded)</h2>
+  <p class="sub" id="resSub"></p>
+  <div class="toolbar" style="margin-bottom:16px">
+    <button class="primary" onclick="downloadJSON()">Download JSON</button>
+    <button onclick="copyMarkdown()" id="copyBtn">Copy Markdown Table</button>
+    <button onclick="document.getElementById('results').style.display='none'; document.getElementById('arena').style.display='grid'; document.getElementById('voteBar').style.display='flex';">Back to Arena</button>
+  </div>
+  <table id="resTable">
+    <thead>
+      <tr>
+        <th class="num">#</th>
+        <th>Model (Unblinded)</th>
+        <th>Tier</th>
+        <th class="num">BT Elo</th>
+        <th class="num">W–L–T</th>
+        <th class="num">Win %</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <h3 style="font-size:14px;color:var(--sky);margin-top:16px">Copyable Markdown Summary</h3>
+  <pre class="md" id="mdOut"></pre>
+</section>
+
+<script>
+const POOL_10 = [
+  { id: 'neon', name: 'Neon (Cloud SOTA Reference)', tier: 'Cloud SOTA', file: 'pagoda-neon.html', thumb: 'thumbs/pagoda-neon.jpg' },
+  { id: 'nemochonk-4.42bpw', name: 'NemoChonk-Nano-95B 4.42bpw', tier: '64 GB Mac', file: 'pagoda-nemochonk-4.42bpw.html', thumb: 'thumbs/pagoda-nemochonk-4.42bpw.jpg' },
+  { id: 'nemochonk-3.52bpw-fixed', name: 'NemoChonk-Nano-95B 3.52bpw (1-char fix)', tier: '48 GB Mac*', file: 'pagoda-nemochonk-3.52bpw-fixed.html', thumb: 'thumbs/pagoda-nemochonk-3.52bpw-fixed.jpg' },
+  { id: 'muse-glimmer-6.35bpw', name: 'Muse-Glimmer-1.5 6.35bpw + DF2', tier: '32 GB+ Mac', file: 'pagoda-muse-glimmer-6.35bpw.html', thumb: 'thumbs/pagoda-muse-glimmer-6.35bpw.jpg' },
+  { id: 'muse-glimmer-4.67bpw', name: 'Muse-Glimmer-1.5 4.67bpw + DF2', tier: '24 GB Mac', file: 'pagoda-muse-glimmer-4.67bpw.html', thumb: 'thumbs/pagoda-muse-glimmer-4.67bpw.jpg' },
+  { id: 'muse-glimmer-3.61bpw', name: 'Muse-Glimmer-1.5 3.61bpw', tier: '16 GB Mac', file: 'pagoda-muse-glimmer-3.61bpw.html', thumb: 'thumbs/pagoda-muse-glimmer-3.61bpw.jpg' },
+  { id: 'qwen4-35b-4.60bpw', name: 'Qwen4-35B-A3B 4.60bpw', tier: '32–48 GB Mac', file: 'pagoda-qwen4-35b-4.60bpw.html', thumb: 'thumbs/pagoda-qwen4-35b-4.60bpw.jpg' },
+  { id: 'qwen4-35b-3.66bpw', name: 'Qwen4-35B-A3B 3.66bpw', tier: '32 GB Mac', file: 'pagoda-qwen4-35b-3.66bpw.html', thumb: 'thumbs/pagoda-qwen4-35b-3.66bpw.jpg' },
+  { id: 'qwen4-35b-4.23bpw-ssd', name: 'Qwen4-35B-A3B 4.23bpw-SSD', tier: '24 GB Mac', file: 'pagoda-qwen4-35b-4.23bpw-ssd.html', thumb: 'thumbs/pagoda-qwen4-35b-4.23bpw-ssd.jpg' },
+  { id: 'flashnext-4.55bpw', name: 'Qwen3.8-Flash-Next 4.55bpw (180B)', tier: '96–128 GB Mac', file: 'pagoda-flashnext-4.55bpw.html', thumb: 'thumbs/pagoda-flashnext-4.55bpw.jpg' },
+];
+const EXTRA_CLOUD = [
+  { id: 'ox-alpha', name: 'Ox Alpha (Cloud Ref)', tier: 'Cloud Ref', file: 'pagoda-ox-alpha.html', thumb: 'thumbs/pagoda-ox-alpha.jpg' },
+  { id: 'deepseek-1214', name: 'DeepSeek V4.1-Flash-1214 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-deepseek-1214.html', thumb: 'thumbs/pagoda-deepseek-1017.jpg' },
+];
+
+let poolKey = localStorage.getItem('pagoda_arena_pool') || '12';
+let mode = localStorage.getItem('pagoda_arena_mode') || 'live'; // 'live' | 'thumb'
+let models = [];
+let pairs = [];
+let votes = []; // [{a, b, choice: 'A'|'B'|'T', ts}]
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+function initPool(pk, forceReset = false) {
+  poolKey = pk;
+  localStorage.setItem('pagoda_arena_pool', pk);
+  document.getElementById('poolSelect').value = pk;
+  models = pk === '12' ? [...POOL_10, ...EXTRA_CLOUD] : [...POOL_10];
+  const storeKey = `pagoda_arena_state_${pk}`;
+  const saved = !forceReset && localStorage.getItem(storeKey);
+  if (saved) {
+    const st = JSON.parse(saved);
+    pairs = st.pairs;
+    votes = st.votes;
+  } else {
+    const rng = mulberry32(Date.now() ^ (pk === '12' ? 991 : 409));
+    pairs = [];
+    for (let i = 0; i < models.length; i++) {
+      for (let j = i + 1; j < models.length; j++) {
+        const flip = rng() < 0.5;
+        pairs.push(flip ? [models[j].id, models[i].id] : [models[i].id, models[j].id]);
+      }
+    }
+    for (let i = pairs.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+    }
+    votes = [];
+    saveState();
+  }
+  render();
+}
+
+function saveState() {
+  localStorage.setItem(`pagoda_arena_state_${poolKey}`, JSON.stringify({ pairs, votes }));
+}
+
+function byId(id) { return models.find(m => m.id === id); }
+
+function renderStage(elId, model) {
+  const el = document.getElementById(elId);
+  el.innerHTML = '';
+  if (mode === 'live') {
+    const ifr = document.createElement('iframe');
+    ifr.src = model.file;
+    ifr.setAttribute('loading', 'eager');
+    ifr.setAttribute('allowfullscreen', '');
+    el.appendChild(ifr);
+  } else {
+    const img = document.createElement('img');
+    img.src = model.thumb;
+    img.alt = 'Anonymous candidate';
+    el.appendChild(img);
+  }
+}
+
+function toggleFullscreen(stageId) {
+  const el = document.getElementById(stageId);
+  if (!el) return;
+  if (document.fullscreenElement === el) {
+    document.exitFullscreen();
+  } else if (el.requestFullscreen) {
+    el.requestFullscreen();
+  }
+}
+
+function render() {
+  const done = votes.length;
+  const total = pairs.length;
+  document.getElementById('barFill').style.width = `${(done / total) * 100}%`;
+  document.getElementById('modeBtn').textContent = mode === 'live' ? 'Mode: Live 3D' : 'Mode: Screenshots';
+  if (done >= total) {
+    document.getElementById('progress').innerHTML = `<b>${done} / ${total}</b> — Complete!`;
+    showResults();
+    return;
+  }
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('arena').style.display = 'grid';
+  document.getElementById('voteBar').style.display = 'flex';
+  document.getElementById('progress').innerHTML = `Pair <b>${done + 1} / ${total}</b> (${Math.round(done/total*100)}%)`;
+  const [aId, bId] = pairs[done];
+  renderStage('stageA', byId(aId));
+  renderStage('stageB', byId(bId));
+}
+
+function vote(choice) {
+  if (votes.length >= pairs.length) return;
+  const [a, b] = pairs[votes.length];
+  votes.push({ a, b, choice, ts: new Date().toISOString() });
+  saveState();
+  render();
+}
+
+function computeScores() {
+  const stats = {};
+  for (const m of models) stats[m.id] = { id: m.id, name: m.name, tier: m.tier, file: m.file, thumb: m.thumb, w: 0, l: 0, t: 0, pts: 0, n: 0 };
+  const matchups = [];
+  for (const v of votes) {
+    const sa = stats[v.a], sb = stats[v.b];
+    sa.n++; sb.n++;
+    if (v.choice === 'A') { sa.w++; sa.pts += 1; sb.l++; matchups.push([v.a, v.b, 1]); }
+    else if (v.choice === 'B') { sb.w++; sb.pts += 1; sa.l++; matchups.push([v.a, v.b, 0]); }
+    else { sa.t++; sb.t++; sa.pts += 0.5; sb.pts += 0.5; matchups.push([v.a, v.b, 0.5]); }
+  }
+  // Regularized Bradley-Terry (Hunter MM algorithm with symmetric 1.0-game virtual draw
+  // against a strength-1.0 anchor so 100%/0% and transitive tournaments stay on a clean Elo scale)
+  const p = {};
+  for (const m of models) p[m.id] = 1.0;
+  const w0 = 1.0;
+  for (let iter = 0; iter < 400; iter++) {
+    const num = {}, den = {};
+    for (const m of models) {
+      num[m.id] = 0.5 * w0;
+      den[m.id] = w0 / (p[m.id] + 1.0);
+    }
+    for (const [a, b, s] of matchups) {
+      const denom = p[a] + p[b];
+      num[a] += s;
+      num[b] += (1 - s);
+      den[a] += 1 / denom;
+      den[b] += 1 / denom;
+    }
+    let logSum = 0;
+    for (const m of models) { p[m.id] = num[m.id] / den[m.id]; logSum += Math.log(p[m.id]); }
+    const gmean = Math.exp(logSum / models.length);
+    for (const m of models) p[m.id] /= gmean;
+  }
+  const rows = models.map(m => {
+    const st = stats[m.id];
+    const elo = Math.round(1500 + (400 / Math.LN10) * Math.log(p[m.id]));
+    const winPct = st.n ? Math.round((st.pts / st.n) * 1000) / 10 : 0;
+    return { ...st, elo, winPct };
+  }).sort((x, y) => y.elo - x.elo || y.winPct - x.winPct);
+  return rows;
+}
+
+let lastPayload = null;
+function showResults() {
+  document.getElementById('arena').style.display = 'none';
+  document.getElementById('voteBar').style.display = 'none';
+  document.getElementById('results').style.display = 'block';
+  const rows = computeScores();
+  document.getElementById('resSub').textContent = `${votes.length} blind pairwise comparisons across ${models.length} models · Regularized Bradley-Terry Elo (centered at 1500, w₀=1.0).`;
+  const tbody = document.querySelector('#resTable tbody');
+  tbody.innerHTML = '';
+  const mdLines = [
+    '| Rank | Model | Target Tier | BT Elo | W-L-T | Win % |',
+    '|---:|---|---|---:|---:|---:|',
+  ];
+  rows.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="num">${idx + 1}</td>
+      <td><a class="model-link" href="${r.file}" target="_blank" rel="noopener"><img class="thumb-mini" src="${r.thumb}" alt=""><b>${r.name}</b></a></td>
+      <td>${r.tier}</td>
+      <td class="num"><b>${r.elo}</b></td>
+      <td class="num">${r.w}–${r.l}–${r.t}</td>
+      <td class="num">${r.winPct.toFixed(1)}%</td>`;
+    tbody.appendChild(tr);
+    mdLines.push(`| ${idx + 1} | ${r.name} | ${r.tier} | **${r.elo}** | ${r.w}-${r.l}-${r.t} | ${r.winPct.toFixed(1)}% |`);
+  });
+  const md = mdLines.join('\n');
+  document.getElementById('mdOut').textContent = md;
+  lastPayload = { generated_at: new Date().toISOString(), pool: poolKey, bt_prior_w0: 1.0, n_models: models.length, n_votes: votes.length, ranking: rows, votes, markdown: md };
+}
+
+function downloadJSON() {
+  if (!lastPayload) return;
+  const blob = new Blob([JSON.stringify(lastPayload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `pagoda-blind-arena-${poolKey}models.json`;
+  a.click();
+}
+function copyMarkdown() {
+  if (!lastPayload) return;
+  navigator.clipboard.writeText(lastPayload.markdown);
+  const btn = document.getElementById('copyBtn');
+  btn.textContent = 'Copied!';
+  setTimeout(() => { btn.textContent = 'Copy Markdown Table'; }, 1500);
+}
+
+document.getElementById('poolSelect').addEventListener('change', (e) => initPool(e.target.value));
+document.getElementById('modeBtn').addEventListener('click', () => {
+  mode = mode === 'live' ? 'thumb' : 'live';
+  localStorage.setItem('pagoda_arena_mode', mode);
+  render();
+});
+document.getElementById('undoBtn').addEventListener('click', () => {
+  if (votes.length > 0) { votes.pop(); saveState(); render(); }
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (confirm('Reset all votes for this pool and reshuffle pairs?')) initPool(poolKey, true);
+});
+window.addEventListener('keydown', (e) => {
+  if (document.getElementById('results').style.display === 'block') return;
+  if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') vote('A');
+  else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') vote('B');
+  else if (e.key === 't' || e.key === 'T') vote('T');
+  else if (e.key === 'z' || e.key === 'Z') { if (votes.length > 0) { votes.pop(); saveState(); render(); } }
+});
+
+initPool(poolKey);
+</script>
+</body>
+</html>
