@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pagoda Garden — Voxel Art</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1026;font-family:Georgia,'Times New Roman',serif}
+  #ui{position:fixed;left:0;right:0;top:0;padding:14px 20px;color:#fff;
+      text-shadow:0 1px 6px rgba(0,0,0,.7);pointer-events:none;
+      display:flex;justify-content:space-between;align-items:flex-start;z-index:2}
+  #ui h1{margin:0;font-size:20px;font-weight:normal;letter-spacing:2px}
+  #ui .sub{font-size:12px;opacity:.75;margin-top:3px;font-style:italic}
+  #controls{font-size:11px;opacity:.65;text-align:right;line-height:1.6}
+  #fade{position:fixed;inset:0;background:#000;opacity:1;transition:opacity 2.2s ease;z-index:3;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div><h1>Pagoda in a Spring Garden</h1><div class="sub">a voxel study &mdash; drag to orbit, scroll to zoom</div></div>
+  <div id="controls">1 / 2 &nbsp;time of day<br>space &nbsp;petals on / off<br>double-click &nbsp;reset view</div>
+</div>
+<div id="fade"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+var scene, camera, renderer, clock;
+var groups = {trees:[], lanterns:[], petals:null, drift:null, ripple:null, lanternLights:[], banners:[]};
+var pool = null, poolCenter = null, lanternLocs = [];
+var petalsOn = true;
+var camTheta = 0.65, camPhi = 1.06, camR = 150, camTarget = {x:0,y:34,z:0};
+var dragging = false, lastX = 0, lastY = 0, camAnim = true;
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+function hash(x,z){ var s = Math.sin(x*127.1 + z*311.7)*43758.5453; return s - Math.floor(s); }
+function topAt(px,pz){ var v = scene.userData.topMap[px+","+pz]; return v===undefined?0:v; }
+
+/* palette */
+var C = {
+  trunk:0x5d4037, trunkDark:0x4e342e,
+  pineA:0x2e7d4f, pineB:0x1b5e20, pineC:0x3f8f5a,
+  leafA:0x66bb6a, leafB:0x43a047, leafC:0x81c784, leafD:0x2e7d32,
+  sakA:0xf8bbd0, sakB:0xf48fb1, sakC:0xffdce7, sakD:0xff80ab,
+  mapleA:0xef6c00, mapleB:0xf9a825, mapleC:0xc62828,
+  wall:0xf5f0e6, wallTrim:0x8d6e63,
+  roof:0xb3362c, roofDark:0x8c2a22, roofGold:0xe6c34a,
+  gold:0xf9a825, wood:0x7a4a35, woodDark:0x5d3a29,
+  stoneA:0x9e9e9e, stoneB:0x757575, stoneC:0xbdbdbd,
+  waterDeep:0x1c5a8a, waterMid:0x2a7fb8, waterLit:0x55aede,
+  koiA:0xff7043, koiB:0xf5f5f5, pathA:0xd7ccc8, pathB:0xbcaaa4,
+  grassA:0x61a15c, grassB:0x55914f, grassC:0x6fb264,
+  waterEdge:0x7fc9e8
+};
+
+function buildScene(){
+  /* ---------- terrain ---------- */
+  var g = new THREE.Group(); scene.add(g);
+  var topMap = {};
+  var R = 63;
+  for (var x=-R; x<=R; x++) for (var z=-R; z<=R; z++){
+    var d = Math.sqrt(x*x + z*z);
+    if (d > R) continue;
+    var h = 0;
+    if (z > 17) h = Math.min(5, Math.round(1 + (z-17)*0.22 + hash(x*3.7, z*1.3)*0.6));
+    var island = (d < 20 && z < -3);
+    if (island){
+      var dc = Math.sqrt(x*x + (z+18)*(z+18));
+      if (dc < 9.5) h = (dc < 7) ? 1 : 0;
+      if (dc < 9.5 && Math.abs(x) < 4 && z > -12 && z < -4) h = 0; /* bridge approach */
+    }
+    var pond = (!island) && pondAt(x,z);
+    if (pond) continue;
+    var c;
+    if (island) c = C.grassC;
+    else if (h > 0) c = hash(x,z) < .5 ? C.grassB : C.grassA;
+    else c = hash(x*1.7,z*2.3) < .5 ? C.grassA : (hash(x,z) < .5 ? C.grassB : C.grassC);
+    if (d > R-2 && hash(x,z) < .5) c = C.grassB;
+    addVoxel(g, x, h, z, c);
+    topMap[x+","+z] = h;
+  }
+  scene.userData.topMap = topMap;
+  function pondAt(px,pz){
+    var e1 = (px*px)/900 + (pz+6)*(pz+6)/320;
+    var e2 = (px-30)*(px-30)/110 + (pz-6)*(pz-6)/45;
+    return e1 < 1 || e2 < 1;
+  }
+  scene.userData.pondAt = pondAt;
+
+  /* ---------- water ---------- */
+  var wg = new THREE.Group(); scene.add(wg);
+  var wgeo = new THREE.BoxGeometry(1,1,1);
+  var wdeep = new THREE.MeshLambertMaterial({color:C.waterDeep, transparent:true, opacity:.9});
+  var wmid  = new THREE.MeshLambertMaterial({color:C.waterMid,  transparent:true, opacity:.9});
+  var mD = new THREE.InstancedMesh(wgeo, wdeep, 900), mM = new THREE.InstancedMesh(wgeo, wmid, 900);
+  var kD=0,kM=0, mtx = new THREE.Matrix4();
+  for (var wx=-R; wx<=R; wx++) for (var wz=-R; wz<=R; wz++){
+    if (wx*wx+wz*wz > R*R) continue;
+    if (!pondAt(wx,wz)) continue;
+    var e1 = (wx*wx)/900 + (wz+6)*(wz+6)/320;
+    var m = e1 < .45 ? mD : mM; var k = m===mD ? kD++ : kM++;
+    mtx.makeTranslation(wx, -0.35, wz); m.setMatrixAt(k, mtx);
+  }
+  mD.count=kD; mM.count=kM; wg.add(mD); wg.add(mM);
+  /* lily pads */
+  var lilyM = new THREE.MeshLambertMaterial({color:0x3d8b40});
+  var lilyF = new THREE.MeshLambertMaterial({color:0xf06292});
+  var lilySpots = [[-22,-8],[-16,-14],[12,-16],[20,-2],[-26,2],[8,4],[-8,14],[16,10],[26,14],[32,4],[-30,-4],[2,-18]];
+  lilySpots.forEach(function(p,i){
+    if (!pondAt(p[0],p[1])) return;
+    addVoxel(wg,p[0],-0.15,p[1],0x3d8b40,lilyM);
+    addVoxel(wg,p[0]+1,-0.15,p[1],0x4caf50,lilyM);
+    if (i%3===0){ addVoxel(wg,p[0],0.15,p[1],0xf06292,lilyF); }
+  });
+  /* ripples instanced */
+  var rgeo = new THREE.BoxGeometry(1,0.1,1);
+  var rmat = new THREE.MeshLambertMaterial({color:C.waterLit, transparent:true, opacity:.55});
+  var rcount = 110;
+  var rip = new THREE.InstancedMesh(rgeo, rmat, rcount);
+  var ripData = [];
+  for (var i=0;i<rcount;i++){
+    var rx,rz,tries=0;
+    do { rx = rand(-36,36); rz = rand(-26,24); tries++; } while(!pondAt(Math.round(rx),Math.round(rz)) && tries<40);
+    ripData.push({x:rx,z:rz,s:rand(1,3),ph:rand(0,6.28),sp:rand(.6,1.4)});
+  }
+  wg.add(rip); groups.ripple = {mesh:rip, data:ripData};
+
+  /* koi */
+  var koiGroup = new THREE.Group(); scene.add(koiGroup);
+  var koiDefs = [
+    {r:11, a:0.0, sp:0.22, cy:-5,  c:C.koiA},
+    {r:13, a:2.1, sp:0.17, cy:-5,  c:C.koiB},
+    {r:8,  a:4.2, sp:0.27, cy:-6,  c:0xffd54f},
+    {r:15, a:1.2, sp:0.14, cy:-4,  c:C.koiA},
+    {r:29, a:0.5, sp:0.30, cy:5,   c:C.koiB, rx:11}
+  ];
+  var koiMeshes = [];
+  koiDefs.forEach(function(k){
+    var grp = new THREE.Group();
+    var m1 = new THREE.MeshLambertMaterial({color:k.c});
+    var m2 = new THREE.MeshLambertMaterial({color:0xffffff});
+    addVoxel(grp,0,0,0,k.c,m1); addVoxel(grp,0,0,1,k.c,m1); addVoxel(grp,0,0,2,m2?0xffffff:0,m2);
+    addVoxel(grp,0,0,3,0xef5350,new THREE.MeshLambertMaterial({color:0xef5350}));
+    koiGroup.add(grp); koiMeshes.push({g:grp,def:k});
+  });
+  groups.koi = koiMeshes;
+
+  /* ---------- island shore stones ---------- */
+  for (var a=0; a<6.28; a+=0.24){
+    var sx = Math.round(Math.cos(a)*9.6), sz = Math.round(-18 + Math.sin(a)*9.6);
+    if (topMap[sx+","+sz] !== undefined) addVoxel(g, sx, 0, sz, hash(sx,sz)<.5?C.stoneB:C.stoneA);
+  }
+
+  /* ---------- pagoda ---------- */
+  var pg = new THREE.Group(); scene.add(pg);
+  addBox(pg,-5,1,-5,5,2,5, C.stoneA);
+  addBox(pg,-6,0,-6,6,0,6, C.stoneB);
+  addBox(pg,-4,3,-4,4,3,4, C.stoneC);
+  var bodyHalf = [6,5,4,3,2];
+  var floorBaseY = 4;
+  for (var f=0; f<5; f++){
+    var bh = bodyHalf[f], y0 = floorBaseY;
+    /* walls with door / windows */
+    for (var yy=y0; yy<=y0+4; yy++){
+      for (var xx=-bh; xx<=bh; xx++) for (var zz=-bh; zz<=bh; zz++){
+        var edge = (Math.abs(xx)===bh || Math.abs(zz)===bh);
+        if (!edge) continue;
+        var color = C.wall;
+        if (yy===y0+4 || yy===y0) color = C.wallTrim;
+        var door = (f===0 && zz===bh && Math.abs(xx)<=1 && yy<=y0+3);
+        var win  = (yy===y0+2 && ((Math.abs(xx)===bh && Math.abs(zz)<=1 && Math.abs(zz)!==bh)||(Math.abs(zz)===bh && Math.abs(xx)<=1 && Math.abs(xx)!==bh)));
+        if (door) { if (yy<=y0+2) addVoxel(pg,xx,yy,zz,0x4e342e); continue; }
+        if (win && Math.abs(xx)!==bh && Math.abs(zz)!==bh) continue;
+        if (win && (Math.abs(xx)===bh||Math.abs(zz)===bh) && (Math.abs(xx)<=1||Math.abs(zz)<=1) && yy===y0+2){ addVoxel(pg,xx,yy,zz,0x37474f); continue; }
+        addVoxel(pg,xx,yy,zz,color);
+      }
+    }
+    /* corner pillars */
+    for (var yy2=y0; yy2<=y0+3; yy2++){
+      [[-bh,-bh],[bh,-bh],[-bh,bh],[bh,bh]].forEach(function(p){ addVoxel(pg,p[0],yy2,p[1],C.wood); });
+    }
+    if (f>0){ /* balcony ring */
+      var hb = bh+2;
+      for (var xx=-hb; xx<=hb; xx++) for (var zz=-hb; zz<=hb; zz++){
+        if (Math.abs(xx)!==hb && Math.abs(zz)!==hb) continue;
+        if (Math.abs(xx)===hb && Math.abs(zz)===hb) continue;
+        addVoxel(pg,xx,y0-0,zz,C.woodDark);
+      }
+      for (var xx=-hb; xx<=hb; xx++) for (var zz=-hb; zz<=hb; zz++){
+        if ((Math.abs(xx)===hb || Math.abs(zz)===hb) && !(Math.abs(xx)===hb&&Math.abs(zz)===hb)){
+          if ((xx+zz)%2===0) addVoxel(pg,xx,y0+1,zz,C.wood);
+        }
+      }
+    }
+    /* roof */
+    var rb = bh + 3;
+    for (var l=0; l<=bh+2; l++){
+      var yy3 = y0+5+l;
+      var ring = rb - l;
+      for (var xx=-ring; xx<=ring; xx++) for (var zz=-ring; zz<=ring; zz++){
+        if (Math.abs(xx)!==ring && Math.abs(zz)!==ring) continue;
+        var col = ((xx+zz)%2===0)?C.roof:C.roofDark;
+        addVoxel(pg,xx,yy3,zz,col);
+        if (yy3===y0+5 && Math.abs(xx)===ring && Math.abs(zz)===ring){
+          addVoxel(pg,xx,yy3+1,zz,C.roofGold); /* corner upturn */
+        }
+      }
+    }
+    addBox(pg,-(bh-1),y0+6+bh+1,-(bh-1),(bh-1),y0+9+bh+1,(bh-1),C.wall);
+    for (var xx=-(bh-2); xx<=bh-2; xx++) for (var zz=-(bh-2); zz<=bh-2; zz++){
+      if (Math.abs(xx)!==bh-2 && Math.abs(zz)!==bh-2) continue;
+      addVoxel(pg,xx,y0+10+bh+1,zz,C.roofDark);
+    }
+    floorBaseY = y0+8+bh+2;
+  }
+  /* finial spire */
+  var fy = floorBaseY-2;
+  for (var i2=0;i2<9;i2++) addVoxel(pg,0,fy+i2,0,C.roofGold);
+  [2,1,2,1,2].forEach(function(rr,i3){
+    var yy4=fy+2+i3*1;
+    for (var xx=-rr;xx<=rr;xx++) for (var zz=-rr;zz<=rr;zz++){
+      if (Math.abs(xx)===rr&&Math.abs(zz)===rr) continue;
+      if (Math.abs(xx)!==rr&&Math.abs(zz)!==rr) continue;
+      addVoxel(pg,xx,fy+3+i3*2,zz,C.gold);
+    }
+  });
+  addVoxel(pg,0,fy+13,0,0xfff176);
+
+  /* red banners on ground floor */
+  [[-3,7],[3,7]].forEach(function(p){
+    for (var yy=floorBaseY-14; yy<floorBaseY-9; yy++) addVoxel(pg,p[0],yy,p[1],0xd32f2f);
+    addVoxel(pg,p[0],floorBaseY-12,p[1],0xfdd835);
+  });
+
+  /* ---------- bridge ---------- */
+  var bg = new THREE.Group(); scene.add(bg);
+  for (var zz=-4; zz<=11; zz++){
+    var lift = Math.round(Math.sin((zz+4)/15*Math.PI)*1.6);
+    for (var xx=-1; xx<=1; xx++){
+      addVoxel(bg,xx,1+lift,zz,C.wood);
+    }
+    addVoxel(bg,-2,2+lift,zz,C.roof); addVoxel(bg,2,2+lift,zz,C.roof);
+    if (zz%3===0){ addVoxel(bg,-2,3+lift,zz,C.roofGold); addVoxel(bg,2,3+lift,zz,C.roofGold); }
+  }
+  /* bridge gazebo posts */
+  [-1,1].forEach(function(sx){ [-1,1].forEach(function(sz){
+    for (var yy=3; yy<8; yy++) addVoxel(bg,sx*2,yy,4+sz*2,0x4e342e);
+  });});
+
+  /* ---------- path ---------- */
+  var pathPts = [];
+  for (var zz=8; zz<=40; zz++) pathPts.push([Math.round(Math.sin((zz-8)*0.06)*3), zz]);
+  pathPts.forEach(function(p){
+    var yy = topAt(p[0],p[1]);
+    if (topMap[p[0]+","+p[1]]===undefined) return;
+    replaceTop(g,p[0],yy,p[1], hash(p[0],p[1])<.5?C.pathA:C.pathB);
+    if (hash(p[0]*2,p[1]*3)<.6 && topMap[(p[0]+2)+","+(p[1]+1)]!==undefined)
+      replaceTop(g,p[0]+2, topAt(p[0]+2,p[1]+1), p[1]+1, C.pathB);
+  });
+
+  /* ---------- trees ---------- */
+  var trees = [
+    {x:-32,z:-32,t:'sak',s:1.15},{x:-46,z:-12,t:'sak',s:0.95},{x:-27,z:14,t:'sak',s:1.0},
+    {x:24,z:-40,t:'sak',s:0.9},{x:-3,z:-52,t:'sak',s:1.25},{x:47,z:-22,t:'sak',s:0.85},
+    {x:-47,z:23,t:'sak',s:1.05},{x:50,z:16,t:'sak',s:0.9},
+    {x:33,z:-30,t:'pine',s:1.0},{x:-37,z:4,t:'pine',s:0.85},{x:14,z:44,t:'pine',s:1.1},
+    {x:-13,z:49,t:'pine',s:0.95},{x:44,z:-6,t:'pine',s:0.8},{x:-52,z:-30,t:'pine',s:1.05},
+    {x:37,z:33,t:'maple',s:1.0},{x:-33,z:37,t:'oak',s:1.0},{x:52,z:-37,t:'oak',s:0.9},
+    {x:-52,z:8,t:'oak',s:1.1},{x:28,z:8,t:'oak',s:0.85},
+    {x:-2, z:-24,t:'sak',s:1.0},{x:6,z:-24,t:'sak',s:0.8},{x:-8,z:-16,t:'pine',s:0.7}
+  ];
+  trees.forEach(function(t){
+    var yy = topAt(t.x,t.z); if (yy===null) return;
+    if (t.t==='sak') plantSakura(t.x,yy+1,t.z,t.s);
+    else if (t.t==='pine') plantPine(t.x,yy+1,t.z,t.s);
+    else if (t.t==='maple') plantMaple(t.x,yy+1,t.z,t.s);
+    else plantOak(t.x,yy+1,t.z,t.s);
+  });
+  /* island trees */
+  plantSakura(-5,2,-14,0.7); plantPine(5,2,-16,0.6);
+
+  /* ---------- stone lanterns ---------- */
+  [[-6,12],[6,12],[-14,-2],[14,-2],[-10,26],[11,30],[0,40],[-22,-24],[30,-20]].forEach(function(p){
+    var yy = topAt(p[0],p[1]); if (yy===null) return;
+    stoneLantern(p[0],yy+1,p[1]);
+  });
+
+  /* ---------- torii gate ---------- */
+  var tg = new THREE.Group(); scene.add(tg);
+  var tx0 = 0, tz0 = 33, ty = topAt(2,33)+1;
+  [-4,4].forEach(function(sx){
+    for (var yy=ty; yy<ty+8; yy++) addVoxel(tg,sx+tx0,yy,tz0,0xc62828);
+    addVoxel(tg,sx+tx0,ty,tz0,C.stoneB);
+  });
+  for (var sx=-6; sx<=6; sx++){ addVoxel(tg,sx+tx0,ty+8,tz0,0x212121); addVoxel(tg,sx+tx0,ty+6,tz0,0xc62828); }
+  for (var sx=-7; sx<=7; sx++) addVoxel(tg,sx+tx0,ty+9,tz0, Math.abs(sx)===7?0x212121:0x37474f);
+  addVoxel(tg,tx0,ty+7,tz0,0x212121);
+
+  /* ---------- rock clusters & flowers & grass tufts ---------- */
+  [[-19,20],[18,22],[-40,-22],[41,2],[-12,-38],[22,36],[-25,-33],[36,-12],[48,30],[-49,-2]].forEach(function(p){
+    var yy=topAt(p[0],p[1]); if (yy===null) return;
+    var n = 2+Math.floor(hash(p[0],p[1])*3);
+    for (var i3=0;i3<n;i3++){
+      var ox=Math.round(rand(-1,1)), oz=Math.round(rand(-1,1)), hgt=Math.round(rand(1,2));
+      for (var h2=0;h2<=hgt;h2++) addVoxel(g,p[0]+ox,yy+1+h2,p[1]+oz, h2===hgt?C.stoneC:(hash(p[0]+h2,p[1])<.5?C.stoneA:C.stoneB));
+    }
+  });
+  var flowerCols = [0xec407a,0xab47bc,0xffe082,0xff8a65,0x9fa8da,0xff5252,0xfff59d];
+  for (var fx=-R; fx<=R; fx++) for (var fz=-R; fz<=R; fz++){
+    var t2 = topMap[fx+","+fz]; if (t2===undefined) continue;
+    if (t2<0) continue;
+    var island2 = (fx*fx+(fz+18)*(fz+18)) < 100;
+    var near = Math.abs(fx)<9 && Math.abs(fz)<12;
+    if (near || island2) continue;
+    var r = hash(fx*7.3, fz*9.1);
+    if (r < 0.012) addVoxel(g,fx,t2+1,fz,flowerCols[Math.floor(hash(fx,fz*2)*flowerCols.length)]);
+    else if (r < 0.035) addVoxel(g,fx,t2+1,fz, hash(fx*3,fz)<.5?0x7cb342:0x8bc34a);
+  }
+  /* bushes */
+  [[-8,18],[8,18],[-18,8],[18,8],[-3,-12],[3,-12],[-15,-8],[15,-8]].forEach(function(p){
+    var yy=topAt(p[0],p[1]); if (yy===null) return;
+    addBox(g,p[0]-1,yy+1,p[1]-1,p[0]+1,yy+2,p[1]+1,0x388e3c);
+    addVoxel(g,p[0],yy+3,p[1],0x43a047);
+    if (hash(p[0],p[1])<.6) addVoxel(g,p[0]+1,yy+3,p[1],0x66bb6a);
+  });
+
+  /* ---------- petals ---------- */
+  buildPetals();
+  /* ---------- fireflies ---------- */
+  var ffg = new THREE.Group(); scene.add(ffg);
+  var ffm = new THREE.MeshBasicMaterial({color:0xfff59d});
+  var ffGeo = new THREE.BoxGeometry(0.5,0.5,0.5);
+  var ff = new THREE.InstancedMesh(ffGeo, ffm, 40), ffData=[];
+  for (var i4=0;i4<40;i4++) ffData.push({x:rand(-50,50),y:rand(2,14),z:rand(-50,50),ph:rand(0,6.28),sp:rand(.3,1)});
+  ffg.add(ff); groups.fireflies = {mesh:ff,data:ffData};
+}
+
+/* helpers ------------------------------------------------------------- */
+function addVoxel(group,x,y,z,color,matOverride,noGroup){
+  var key = color===undefined?'w':('c'+color);
+  var mat = matOverride || getMat(color);
+  var m = new THREE.Mesh(boxGeo, mat);
+  m.position.set(x,y,z);
+  group.add(m);
+  return m;
+}
+var boxGeo = null, matCache = {};
+function getMat(c){ if(!matCache[c]) matCache[c]=new THREE.MeshLambertMaterial({color:c}); return matCache[c]; }
+function addBox(group,x0,y0,z0,x1,y1,z1,c){
+  var m = new THREE.MeshLambertMaterial({color:c, transparent:false});
+  var geo = new THREE.BoxGeometry(x1-x0+1, y1-y0+1, z1-z0+1);
+  var mesh = new THREE.Mesh(geo,m);
+  mesh.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+  group.add(mesh);
+}
+function replaceTop(group,x,y,z,c){ addVoxel(group,x,y,z,c); }
+
+function plantSakura(x,y0,z,s){
+  var grp = new THREE.Group(); scene.add(grp); groups.trees.push(grp);
+  var th = Math.round(6*s), i;
+  for (i=0;i<=th;i++) addVoxel(grp,x,y0+i,z, i%3===0?C.trunkDark:C.trunk);
+  /* branches */
+  [[1,0],[0,1],[-1,0],[0,-1]].forEach(function(d,bi){
+    if (bi%2 && s<0.9) return;
+    var bx=x,dz=z;
+    for (var k=1;k<=2;k++){ bx=x+d[0]*k; dz=z+d[1]*k; addVoxel(grp,bx,y0+th-2+k,dz,C.trunk); }
+  });
+  addVoxel(grp,x-2,y0+th,z,   C.trunk); addVoxel(grp,x+2,y0+th+1,z, C.trunk);
+  var blobs = [[0,th+2,0,4],[3,th+1,1,3],[-3,th+1,-1,3],[1,th+2,-3,3],[-1,th+3,3,3],[2,th+4,-1,2]];
+  blobs.forEach(function(b,bi){
+    blobTree(grp, x+b[0], y0+b[1], z+b[2], b[3], [C.sakA,C.sakB,C.sakC,C.sakD], bi);
+  });
+}
+function plantPine(x,y0,z,s){
+  var grp = new THREE.Group(); scene.add(grp); groups.trees.push(grp);
+  var th = Math.round(7*s), i;
+  for (i=0;i<=th;i++) addVoxel(grp,x,y0+i,z,C.trunkDark);
+  var layers = [[3,th-2],[3,th+0],[2,th+2],[2,th+4],[1,th+6]];
+  layers.forEach(function(L,li){
+    var r=L[0],yy=y0+L[1];
+    for (var dx=-r;dx<=r;dx++) for (var dz=-r;dz<=r;dz++){
+      if (Math.abs(dx)+Math.abs(dz) > r+0.5) continue;
+      if (dx===0&&dz===0) continue;
+      var cc = (dx+dz+li)%3===0?C.pineB:(hash(x+dx,z+dz+li)<.4?C.pineC:C.pineA);
+      addVoxel(grp,x+dx,yy,z+dz,cc);
+      if (li===0 && (dx===0||dz===0)) addVoxel(grp,x+dx,yy-1,z+dz,C.pineB);
+    }
+  });
+  addVoxel(grp,x,y0+th+7,z,C.pineC);
+}
+function plantOak(x,y0,z,s){
+  var grp = new THREE.Group(); scene.add(grp); groups.trees.push(grp);
+  var th = Math.round(5*s);
+  for (var i=0;i<=th;i++) addVoxel(grp,x,y0+i,z,C.trunk);
+  blobTree(grp,x,y0+th+2,z,4,[C.leafA,C.leafB,C.leafC,C.leafD],0);
+  blobTree(grp,x+3,y0+th+1,z+1,2,[C.leafA,C.leafB],1);
+  blobTree(grp,x-2,y0+th+3,z-2,2,[C.leafC,C.leafA],2);
+}
+function plantMaple(x,y0,z,s){
+  var grp = new THREE.Group(); scene.add(grp); groups.trees.push(grp);
+  var th = 6;
+  for (var i=0;i<=th;i++) addVoxel(grp,x,y0+i,z,i%2?C.trunkDark:C.mapleC);
+  blobTree(grp,x,y0+th+2,z,4,[C.mapleA,C.mapleB,C.mapleC,0xff7043],3);
+  blobTree(grp,x+3,y0+th,z-2,2,[C.mapleB,C.mapleC],1);
+}
+function blobTree(grp,cx,cy,cz,r,cols,seed){
+  for (var dx=-r;dx<=r;dx++) for (var dy=-r;dy<=r;dy++) for (var dz=-r;dz<=r;dz++){
+    var d = Math.sqrt(dx*dx+dy*dy*1.4+dz*dz);
+    if (d > r+0.2) continue;
+    if (hash(cx+dx*13.7+seed, cz+dz*7.9+dy*3.3) < 0.18 && d>1.5) continue;
+    var c = cols[Math.floor(hash(cx+dx*3.1, cz+dz*5.7+dy)*cols.length)];
+    addVoxel(grp,cx+dx,cy+dy,cz+dz,c);
+  }
+}
+function stoneLantern(x,y,z){
+  var grp = new THREE.Group(); scene.add(grp);
+  addVoxel(grp,x,y,z,C.stoneB); addVoxel(grp,x,y+1,z,C.stoneA); addVoxel(grp,x,y+2,z,C.stoneB);
+  addVoxel(grp,x,y+3,z,C.stoneA);
+  addVoxel(grp,x,y+4,z-1,C.stoneA); addVoxel(grp,x,y+4,z+1,C.stoneA);
+  addVoxel(grp,x-1,y+4,z,C.stoneA); addVoxel(grp,x+1,y+4,z,C.stoneA);
+  var glow = addVoxel(grp,x,y+4,z,0xffe082,new THREE.MeshBasicMaterial({color:0xffe082}));
+  addVoxel(grp,x,y+5,z,C.stoneB);
+  [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){ addVoxel(grp,x+d[0],y+5,z+d[1],C.stoneC); });
+  addVoxel(grp,x,y+6,z,C.stoneC); addVoxel(grp,x,y+7,z,C.stoneB);
+  var light = new THREE.PointLight(0xffcc66, 0, 22, 2);
+  light.position.set(x,y+4.5,z); scene.add(light);
+  groups.lanternLights.push(light);
+  lanternLocs.push({x:x,y:y+4,z:z});
+  groups.lanterns.push(grp);
+}
+function buildPetals(){
+  var N = 1600;
+  var geo = new THREE.BoxGeometry(0.55,0.18,0.55);
+  var mat = new THREE.MeshLambertMaterial({color:0xf8bbd0});
+  var mesh = new THREE.InstancedMesh(geo, mat, N);
+  var data = [];
+  var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(1,1,1);
+  for (var i=0;i<N;i++){
+    data.push({x:rand(-60,60), y:rand(4,90), z:rand(-60,60), vy:rand(-7,-3.5),
+               sw:rand(0.6,2.2), sp:rand(0.8,2.2), rot:rand(0,6.28), rs:rand(-3,3)});
+  }
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  groups.petals = {mesh:mesh,data:data,N:N};
+}
+
+/* animation ------------------------------------------------------------ */
+function animatePetals(dt,t){
+  if (!groups.petals) return;
+  var p = groups.petals, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
+      e = new THREE.Euler(), s = new THREE.Vector3(1,1,1), pos = new THREE.Vector3();
+  var wind = Math.sin(t*0.2)*2.2;
+  for (var i=0;i<p.N;i++){
+    var d = p.data[i];
+      if (petalsOn){
+        d.y += d.vy*dt;
+        d.x += (wind + Math.sin(t*d.sp + d.sw)*1.5)*dt;
+        d.z += Math.cos(t*d.sp*0.8 + d.sw)*1.2*dt;
+        d.rot += d.rs*dt;
+      }
+      var gy = topAt(Math.round(d.x),Math.round(d.z));
+      if (petalsOn && (d.y < gy+0.25 || gy < -1 || d.x<-62 || d.x>62 || d.z<-62 || d.z>62)){
+        d.y = rand(55,95); d.x = rand(-60,60); d.z = rand(-60,60);
+      }
+      e.set(d.rot, d.rot*0.7, d.rot*0.3);
+    q.setFromEuler(e);
+    var py = d.y;
+    if (!petalsOn || py < topAt(Math.round(d.x),Math.round(d.z))+0.25) py = -10;
+    pos.set(d.x, py, d.z);
+    m4.compose(pos,q,s);
+    p.mesh.setMatrixAt(i,m4);
+  }
+  p.mesh.instanceMatrix.needsUpdate = true;
+}
+function animateWater(t){
+  if (!pool) return;
+  var m4 = new THREE.Matrix4(), s = new THREE.Vector3(), q = new THREE.Quaternion();
+  var p = new THREE.Vector3();
+  var e1 = function(x,z){ return (x*x)/900 + (z+6)*(z+6)/320; };
+  var idx = 0;
+  for (var wx=-26; wx<=26; wx+=3) for (var wz=-26; wz<=26; wz+=3){
+    if (idx >= pool.count) break;
+    var d1 = e1(wx,wz); if (d1>=1) continue;
+    var y = -0.35 + Math.sin(t*1.5 + wx*0.55 + wz*0.4)*0.09;
+    p.set(wx,y,wz); m4.makeTranslation(p.x,p.y,p.z);
+    pool.setMatrixAt(idx++,m4);
+  }
+  pool.instanceMatrix.needsUpdate = true;
+  /* ripples */
+  var rp = groups.ripple, m2 = new THREE.Matrix4();
+  for (var i=0;i<rp.data.length;i++){
+    var d = rp.data[i];
+    var phase = (t*d.sp + d.ph) % 3.0;
+    var sc = 0.5 + phase*1.1;
+    var yy = -0.18 + Math.sin(phase*2)*0.06;
+    m2.makeScale(sc,0.3,sc); m2.setPosition(d.x,yy,d.z);
+    rp.mesh.setMatrixAt(i,m2);
+  }
+  rp.mesh.instanceMatrix.needsUpdate = true;
+}
+function animateKoi(t){
+  groups.koi.forEach(function(k){
+    var a = t*k.def.sp + k.def.a;
+    var cx = k.def.rx||0;
+    var x = cx + Math.cos(a)*k.def.r, z = (k.def.cy===5?6:-6) + Math.sin(a)*k.def.r*(k.def.rx?0.7:0.55);
+    k.g.position.set(x, k.def.cy + Math.sin(t*2+a)*0.05, z);
+    k.g.rotation.y = -a + Math.PI/2 + (k.def.sp>0?0:Math.PI);
+  });
+}
+function animateFireflies(t,on){
+  var f = groups.fireflies; if(!f) return;
+  var m4 = new THREE.Matrix4(), s = new THREE.Vector3();
+  for (var i=0;i<f.data.length;i++){
+    var d = f.data[i];
+    var y = d.y + Math.sin(t*d.sp+d.ph)*1.5;
+    var sc = on ? (0.4 + 0.8*Math.max(0,Math.sin(t*2+d.ph))) : 0.0001;
+    m4.makeScale(sc,sc,sc); m4.setPosition(d.x + Math.sin(t*d.sp*0.7+d.ph)*3, y, d.z);
+    f.mesh.setMatrixAt(i,m4);
+  }
+  f.mesh.instanceMatrix.needsUpdate = true;
+}
+
+/* day / night ---------------------------------------------------------- */
+var dayParams, nightParams, timeOfDay = 0;
+function setupLights(){
+  dayParams = {
+    sky:new THREE.Color(0x9fd8ef), fog:new THREE.Color(0xcfe8f3),
+    sunC:new THREE.Color(0xfff3e0), sunI:1.05, ambC:new THREE.Color(0xdfeaf5), ambI:0.62,
+    hemiS:new THREE.Color(0xbfe3f0), hemiG:new THREE.Color(0x7ba05b), hemiI:0.35, lantern:0
+  };
+  nightParams = {
+    sky:new THREE.Color(0x0b1030), fog:new THREE.Color(0x141a3a),
+    sunC:new THREE.Color(0x9db4ff), sunI:0.22, ambC:new THREE.Color(0x2a3160), ambI:0.35,
+    hemiS:new THREE.Color(0x2b3a66), hemiG:new THREE.Color(0x1a2410), hemiI:0.25, lantern:1
+  };
+  scene.background = new THREE.Color();
+  scene.fog = new THREE.Fog(0, 140, 340);
+  dirLight = new THREE.DirectionalLight(0xffffff,1); dirLight.position.set(90,140,50); scene.add(dirLight);
+  ambLight = new THREE.AmbientLight(0xffffff,0.5); scene.add(ambLight);
+  hemiLight = new THREE.HemisphereLight(0xffffff,0x445533,0.4); scene.add(hemiLight);
+}
+var dirLight, ambLight, hemiLight;
+function setTimeOfDay(v){
+  timeOfDay = v;
+  var a = dayParams, b = nightParams, c = scene.userData.todAnim === undefined ? v : v;
+  scene.background.copy(a.sky).lerp(b.sky,v);
+  scene.fog.color.copy(a.fog).lerp(b.fog,v);
+  dirLight.color.copy(a.sunC).lerp(b.sunC,v); dirLight.intensity = a.sunI + (b.sunI-a.sunI)*v;
+  ambLight.color.copy(a.ambC).lerp(b.ambC,v); ambLight.intensity = a.ambI + (b.ambI-a.ambI)*v;
+  hemiLight.color.copy(a.hemiS).lerp(b.hemiS,v); hemiLight.groundColor.copy(a.hemiG).lerp(b.hemiG,v);
+  hemiLight.intensity = a.hemiI + (b.hemiI-a.hemiI)*v;
+  var li = v;
+  groups.lanternLights.forEach(function(l){ l.intensity = li*1.6; });
+  Object.keys(matCache).forEach(function(k){
+    var m = matCache[k];
+    if (m.userData.base===undefined) m.userData.base = m.color.clone();
+    m.color.copy(m.userData.base).multiplyScalar(1 - 0.35*v + 0.35*v*0.4);
+    m.color.lerp(new THREE.Color(0x39406e), v*0.45);
+  });
+  if (sunMesh) sunMesh.visible = v>0.4;
+  if (moonGroup) moonGroup.visible = v>0.4;
+}
+var sunMesh=null, moonGroup=null;
+function makeMoon(){
+  moonGroup = new THREE.Group();
+  var m = new THREE.Mesh(new THREE.SphereGeometry(7,16,16), new THREE.MeshBasicMaterial({color:0xf5f3ce}));
+  m.position.set(-120,110,-90); moonGroup.add(m);
+  var h = new THREE.Mesh(new THREE.SphereGeometry(9,16,16), new THREE.MeshBasicMaterial({color:0xf5f3ce,transparent:true,opacity:0.15}));
+  h.position.copy(m.position); moonGroup.add(h);
+  var starsGeo = new THREE.BufferGeometry(), pos = [];
+  for (var i=0;i<400;i++){
+    var th = rand(0,6.28), ph = rand(0.1,1.4), r=280;
+    pos.push(r*Math.sin(ph)*Math.cos(th), r*Math.cos(ph)+20, r*Math.sin(ph)*Math.sin(th));
+  }
+  starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  var stars = new THREE.Points(starsGeo, new THREE.PointsMaterial({color:0xffffff,size:1.2,transparent:true,opacity:0.8}));
+  moonGroup.add(stars);
+  scene.add(moonGroup);
+}
+
+/* main ------------------------------------------------------------------ */
+function init(){
+  scene = new THREE.Scene();
+  clock = new THREE.Clock();
+  camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.5, 900);
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth,innerHeight);
+  document.body.appendChild(renderer.domElement);
+  boxGeo = new THREE.BoxGeometry(1,1,1);
+  setupLights();
+  makeMoon();
+  buildScene();
+  /* water bob pool: reuse mid instances list */
+  pool = (function(){
+    var found=null;
+    scene.traverse(function(o){ if(o.isInstancedMesh && !found && o.material.color.getHex()===C.waterMid) found=o; });
+    return found;
+  })();
+  setTimeOfDay(0);
+  applyCam(true);
+  requestAnimationFrame(function(){ document.getElementById('fade').style.opacity = 0; });
+
+  var el = renderer.domElement;
+  el.addEventListener('mousedown',function(e){dragging=true;lastX=e.clientX;lastY=e.clientY;});
+  window.addEventListener('mouseup',function(){dragging=false;});
+  window.addEventListener('mousemove',function(e){
+    if(!dragging) return;
+    camTheta -= (e.clientX-lastX)*0.005; camPhi -= (e.clientY-lastY)*0.004;
+    camPhi = Math.max(0.25, Math.min(1.45, camPhi)); camAnim=false;
+    lastX=e.clientX; lastY=e.clientY; applyCam();
+  });
+  el.addEventListener('wheel',function(e){ camR = Math.max(55, Math.min(260, camR + e.deltaY*0.08)); camAnim=false; applyCam(); e.preventDefault(); },{passive:false});
+  el.addEventListener('dblclick',function(){ camTheta=0.65; camPhi=1.06; camR=150; camAnim=true; });
+  window.addEventListener('keydown',function(e){
+    if (e.key==='1') setTimeOfDay(0);
+    if (e.key==='2') setTimeOfDay(1);
+    if (e.key===' '){ petalsOn=!petalsOn; e.preventDefault(); }
+  });
+  window.addEventListener('resize',function(){
+    camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  });
+  var tod=0, todTarget=0;
+  animate();
+}
+function applyCam(instant){
+  var t = instant?0.0001:0;
+  var x = camTarget.x + camR*Math.sin(camPhi)*Math.sin(camTheta);
+  var y = camTarget.y + camR*Math.cos(camPhi);
+  var z = camTarget.z + camR*Math.sin(camPhi)*Math.cos(camTheta);
+  camera.position.set(x,y,z); camera.lookAt(camTarget.x,camTarget.y,camTarget.z);
+}
+function animate(){
+  requestAnimationFrame(animate);
+  var dt = Math.min(clock.getDelta(),0.05), t = clock.elapsedTime;
+  if (camAnim){ camTheta += dt*0.045; applyCam(); }
+  animatePetals(dt,t);
+  animateWater(t);
+  animateKoi(t);
+  animateFireflies(t, timeOfDay>0.5);
+  renderer.render(scene,camera);
+}
+init();
+</script>
+</body>
+</html>

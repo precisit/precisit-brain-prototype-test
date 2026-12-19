@@ -115,7 +115,133 @@
     <p class="lede">Every new coding model gets the <strong>same prompt</strong>: a voxel pagoda garden, delivered as a single self-contained HTML file in one generation, with <strong>no fixes</strong> from us. What you see below is exactly what came out of each model.</p>
   </header>
 
-  <h2>Voxel pagoda — one-shot</h2>
+  <h2>Local Mac SegKGB models (16 GB – 128 GB) + SOTA reference</h2>
+  <div class="grid">
+
+    <article class="card">
+      <a class="shot" href="pagoda-neon.html"><img src="thumbs/pagoda-neon.jpg" alt="Five-tier vermilion and teal voxel pagoda at golden dusk with sakura trees, torii gate and koi pond"><span class="badge pass">Reference</span></a>
+      <div class="body">
+        <h3><a href="pagoda-neon.html">Sakura Sanctuary Pagoda</a></h3>
+        <p class="meta">Neon (Cloud SOTA Reference) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>29,541</b> voxels · non-bg <b>96.2 %</b> · colourful <b>88.4 %</b> · <b>32.7k</b> colours</p>
+        <p class="note">Cloud SOTA reference for the local Mac shootout: 5-tier pagoda, golden spire, torii gate, arched bridge, 9 swimming koi, waterfall, 3 circling cranes, 4 lighting moods. 31.6 KB.</p>
+        <p class="open"><a href="pagoda-neon.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-nemochonk-4.42bpw.html"><img src="thumbs/pagoda-nemochonk-4.42bpw.jpg" alt="Isometric five-tier vermilion and gold voxel pagoda on a floating flower garden at twilight"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-nemochonk-4.42bpw.html">The Vermilion Pagoda</a></h3>
+        <p class="meta">NemoChonk-Nano-95B <code>4.42bpw</code> · <b>64 GB Mac</b> (49.0 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>26,185</b> voxels · non-bg <b>94.3 %</b> · colourful <b>66.4 %</b> · <b>34.6k</b> colours</p>
+        <p class="note">Standout local visual: twilight starfield sky, 5-tier vermilion &amp; gold pagoda, arched bridge, torii gate, sakura grove, Daylight/Orbit/Save UI. 30.3 KB, 20 tool calls, 761 s.</p>
+        <p class="open"><a href="pagoda-nemochonk-4.42bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-muse-glimmer-6.35bpw.html"><img src="thumbs/pagoda-muse-glimmer-6.35bpw.jpg" alt="Detailed five-tier teal and crimson pagoda surrounded by lush pink cherry blossoms and distant mountains"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-muse-glimmer-6.35bpw.html">Pagoda Garden (6.35 bpw)</a></h3>
+        <p class="meta">Muse-Glimmer-1.5-30B <code>6.35bpw</code> + DFlash-2 · <b>32 GB+ Mac</b> (22.0 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>29,315</b> voxels · non-bg <b>72.7 %</b> · colourful <b>85.1 %</b> · <b>44.6k</b> colours</p>
+        <p class="note">Rivals cloud SOTA in voxel density: 5-tier pagoda, snow-capped island peaks, hover-to-inspect voxels, 5 camera views, Day/Sunset/Night &amp; petals. 36.9 KB, 18 tool calls.</p>
+        <p class="open"><a href="pagoda-muse-glimmer-6.35bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-muse-glimmer-4.67bpw.html"><img src="thumbs/pagoda-muse-glimmer-4.67bpw.jpg" alt="Five-tier teal and crimson voxel pagoda surrounded by cherry blossom orchard, maples and pines"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-muse-glimmer-4.67bpw.html">Voxel Pagoda Garden (4.67 bpw)</a></h3>
+        <p class="meta">Muse-Glimmer-1.5-30B <code>4.67bpw</code> + DFlash-2 · <b>24 GB Mac</b> (16.2 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>20,540</b> voxels · non-bg <b>66.5 %</b> · colourful <b>76.0 %</b> · <b>29.4k</b> colours</p>
+        <p class="note">24 GB Mac flagship: dense cherry blossom grove, maples, pines, bamboo, torii gate, clouds, birds, Day/Sunset/Night controls. 24.6 KB, 11 tool calls, 652 s.</p>
+        <p class="open"><a href="pagoda-muse-glimmer-4.67bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-muse-glimmer-3.61bpw.html"><img src="thumbs/pagoda-muse-glimmer-3.61bpw.jpg" alt="Five-tier teal and cream voxel pagoda with cherry trees, pond, torii gate and falling pink petals"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-muse-glimmer-3.61bpw.html">Pagoda Garden (3.61 bpw)</a></h3>
+        <p class="meta">Muse-Glimmer-1.5-30B <code>3.61bpw</code> · <b>16 GB Mac</b> (12.5 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>7,004</b> voxels · non-bg <b>75.4 %</b> · colourful <b>85.1 %</b> · <b>19.3k</b> colours</p>
+        <p class="note">Fits a 16 GB Mac standalone (14.6 GiB peak) and ships a clean interactive 5-tier pagoda, pond, torii gate, 4 camera presets &amp; Day/Dusk/Night UI. 14.2 KB, 13 tool calls, 641 s.</p>
+        <p class="open"><a href="pagoda-muse-glimmer-3.61bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-qwen4-35b-4.60bpw.html"><img src="thumbs/pagoda-qwen4-35b-4.60bpw.jpg" alt="Golden-roofed five-tier voxel pagoda surrounded by bright pink cherry blossoms and waterfall"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-qwen4-35b-4.60bpw.html">Voxel Pagoda Garden (4.60 bpw)</a></h3>
+        <p class="meta">Qwen4-35B-A3B <code>4.60bpw</code> · <b>32 GB+ Mac</b> (29.8 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · non-bg <b>60.4 %</b> · colourful <b>82.5 %</b> · <b>50.2k</b> colours</p>
+        <p class="note">Fastest flagship MoE: finished in just 3.5 min (214 s, 3 tool calls). Golden-roofed pagoda, cherry grove, torii gate, waterfall rockery, clouds &amp; birds. 25.9 KB.</p>
+        <p class="open"><a href="pagoda-qwen4-35b-4.60bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-qwen4-35b-3.66bpw.html"><img src="thumbs/pagoda-qwen4-35b-3.66bpw.jpg" alt="Black-and-gold voxel pagoda beside cherry blossom trees, wooden bridge and flower beds"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-qwen4-35b-3.66bpw.html">Voxel Pagoda Garden (3.66 bpw)</a></h3>
+        <p class="meta">Qwen4-35B-A3B <code>3.66bpw</code> · <b>32 GB Mac</b> (24.2 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · non-bg <b>65.1 %</b> · colourful <b>87.1 %</b> · <b>24.6k</b> colours</p>
+        <p class="note">Compact 32 GB MoE finished in 3.0 min (182 s, 5 tool calls): dark-and-gold pagoda, cherry trees, wooden pond bridge, lanterns &amp; colourful flowerbeds. 21.7 KB.</p>
+        <p class="open"><a href="pagoda-qwen4-35b-3.66bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-qwen4-35b-4.23bpw-ssd.html"><img src="thumbs/pagoda-qwen4-35b-4.23bpw-ssd.jpg" alt="Four-tier red and gold voxel pagoda with cherry trees and stepping-stone path on circular grass island"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-qwen4-35b-4.23bpw-ssd.html">Voxel Pagoda Garden (4.23 bpw SSD)</a></h3>
+        <p class="meta">Qwen4-35B-A3B <code>4.23bpw-SSD</code> · <b>24 GB Mac</b> (15.6 GiB RAM) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · non-bg <b>37.9 %</b> · colourful <b>91.5 %</b> · <b>22.3k</b> colours</p>
+        <p class="note">Fastest run of the entire shootout: 2.1 min (124 s, 1 tool call) with NVMe SSD-PLE streaming. Clean 4-tier red/gold pagoda, sakura trees, pond &amp; drifting petals. 23.1 KB.</p>
+        <p class="open"><a href="pagoda-qwen4-35b-4.23bpw-ssd.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-flashnext-4.55bpw.html"><img src="thumbs/pagoda-flashnext-4.55bpw.jpg" alt="Tall crimson-roofed five-tier voxel pagoda with golden spire on circular island with cherry trees and pond"><span class="badge pass">Pass</span></a>
+      <div class="body">
+        <h3><a href="pagoda-flashnext-4.55bpw.html">Pagoda in a Spring Garden</a></h3>
+        <p class="meta">Qwen3.8-Flash-Next (180B) <code>4.55bpw</code> · <b>96–128 GB Mac</b> (95.4 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · non-bg <b>27.3 %</b> · colourful <b>96.4 %</b> · <b>18.8k</b> colours</p>
+        <p class="note">Cleanly passes one-shot (unlike the earlier uniform 4-bit run that hung in an infinite loop): tall 5-tier crimson &amp; white pagoda, golden spire, cherry trees, autumn maple, torii gate &amp; falling petals. 28.4 KB, 25 tool calls.</p>
+        <p class="open"><a href="pagoda-flashnext-4.55bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-nemochonk-3.52bpw.html"><img src="thumbs/pagoda-nemochonk-3.52bpw.jpg" alt="Sky and mountain backdrop with HUD text but missing 3D voxel pagoda"><span class="badge fail">Fail</span></a>
+      <div class="body">
+        <h3><a href="pagoda-nemochonk-3.52bpw.html">Pagoda in the Petal Sea (no voxels rendered)</a></h3>
+        <p class="meta">NemoChonk-Nano-95B <code>3.52bpw</code> · <b>48 GB Mac</b> (39.0 GiB) · 2026-12-19</p>
+        <p class="metrics"><b>0</b> JS errors · <b>0</b> visible voxels (sky backdrop only) · 41.2 KB</p>
+        <p class="note warn">Attempted a raw zero-dependency WebGL2 instanced renderer + separate 2D sky canvas. The 2D sky and HUD render cleanly with 0 JS errors, but the WebGL2 voxel pass produced no visible geometry. Kept unedited as evidence.</p>
+        <p class="open"><a href="pagoda-nemochonk-3.52bpw.html">Open the page →</a></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <a class="shot" href="pagoda-flashnext-3.85bpw-ssd.html"><img src="thumbs/pagoda-flashnext-3.85bpw-ssd.jpg" alt="Splash screen stuck on Building the Garden due to THREE ReferenceError"><span class="badge fail">Fail</span></a>
+      <div class="body">
+        <h3><a href="pagoda-flashnext-3.85bpw-ssd.html">Garden of Falling Blossoms (splash stuck)</a></h3>
+        <p class="meta">Qwen3.8-Flash-Next (180B) <code>3.85bpw-SSD</code> · <b>64 GB Mac</b> (50.9 GiB RAM) · 2026-12-19</p>
+        <p class="metrics"><b>1</b> JS error · stuck on loading overlay · 68.2 KB</p>
+        <p class="note warn">Ambitious 68.2 KB scene hit our 20-minute cap mid-debug (20 tool calls): an edit left a second <code>&lt;script type="module"&gt;</code> block at line 1212 without re-importing <code>THREE</code>, raising <code>ReferenceError: THREE is not defined</code>. Kept unedited as evidence.</p>
+        <p class="open"><a href="pagoda-flashnext-3.85bpw-ssd.html">Open the page →</a></p>
+      </div>
+    </article>
+
+  </div>
+
+  <h2>Voxel pagoda — one-shot (earlier cloud &amp; uniform runs)</h2>
   <div class="grid">
 
     <article class="card">

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pagoda Garden — Voxel Scene</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#87b5d6;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2b36}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+  .panel{position:absolute;z-index:10}
+  #hud{top:14px;left:14px;right:14px;display:flex;gap:10px;align-items:flex-start;pointer-events:none}
+  .card{background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:12px 14px;pointer-events:auto}
+  #title{max-width:340px}
+  #title h1{margin:0 0 4px;font-size:20px;letter-spacing:.02em}
+  #title p{margin:0;font-size:13px;line-height:1.45;color:#4b5f6e}
+  #controls{margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+  .row{display:flex;gap:6px;flex-wrap:wrap}
+  button{border:1px solid #cbd8de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  button:hover{background:#eef6ff}
+  button.active{background:#2f6f9f;color:#fff;border-color:#2f6f9f}
+  #stats{top:auto;bottom:14px;left:14px;font-size:13px}
+  #hint{bottom:14px;right:14px;text-align:right;font-size:13px;line-height:1.5}
+  #loading{top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;font-size:15px}
+  .badge{display:inline-block;background:#eaf3ff;border-radius:999px;padding:2px 8px;margin-top:6px;font-size:12px}
+  @media(max-width:700px){#title{max-width:220px}#hint{display:none}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud" class="panel">
+  <div id="title" class="card">
+    <h1>Pagoda Garden</h1>
+    <p>A five-tier voxel pagoda in a blossom garden — cherry trees, pond, bamboo, lanterns &amp; falling petals.</p>
+    <span class="badge" id="voxelCount">building…</span>
+  </div>
+  <div id="controls" class="card">
+    <div class="row" id="moodRow">
+      <button data-mood="day" class="active">☀ Day</button>
+      <button data-mood="dusk">🌇 Dusk</button>
+      <button data-mood="night">🌙 Night</button>
+    </div>
+    <div class="row">
+      <button id="btnRotate">⟳ Auto-rotate</button>
+      <button id="btnPetals" class="active">🌸 Petals</button>
+      <button id="btnReset">⌂ Reset view</button>
+    </div>
+    <div class="row" id="views">
+      <button data-view="overview">Overview</button>
+      <button data-view="pagoda">Pagoda</button>
+      <button data-view="pond">Pond</button>
+      <button data-view="cherry">Cherry</button>
+    </div>
+  </div>
+</div>
+
+<div id="stats" class="panel card"></div>
+<div id="hint" class="panel card">Drag to orbit · Scroll to zoom<br>Right-drag to pan</div>
+<div id="loading" class="panel card">Building voxel garden…</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- deterministic pseudo-random ---------- */
+let seed = 20261219;
+function rnd(){ seed = (seed*1664525 + 1013904223) >>> 0; return seed/4294967296; }
+function pick(arr){ return arr[Math.floor(rnd()*arr.length)]; }
+
+/* ---------- voxel store ---------- */
+const voxels = []; // {x,y,z,color}
+function V(x,y,z,color){ voxels.push({x,y,z,color}); }
+function box(x0,y0,z0,x1,y1,z1,color){ for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++) V(x,y,z,color); }
+function frame(x0,z0,x1,z1,y,color){ for(let x=x0;x<=x1;x++) for(let z=z0;z<=z1;z++) if(x===x0||x===x1||z===z0||z===z1) V(x,y,z,color); }
+
+/* ---------- ground: 64×64 meadow ---------- */
+const GRASS = ['#5fae4a','#63b653','#55a03f','#6fbf5a','#4f9e42','#7cc46a'];
+const STONE = ['#b8b0a0','#a89f8d','#c2b8a6','#9d9482'];
+for(let x=-32;x<32;x++) for(let z=-32;z<32;z++){
+  let c = pick(GRASS);
+  // gentle checker variation
+  if((x+z)%7===0) c = '#7ec86a';
+  V(x,0,z,c);
+  // flowers: sparse colourful dots
+  if((x*31+z*17+seed)%41===0){
+    V(x,1,z,pick(['#ff5a6e','#ffd23f','#c86bff','#ff8ac2','#ffffff','#ff7a2f']));
+  }
+}
+/* plaza + path (south entrance → pagoda steps) */
+for(let x=-7;x<=7;x++) for(let z=-7;z<=7;z++) V(x,1,z,pick(STONE)); // plaza slab (y=1)
+for(let z=8;z<=30;z++) for(let dx=-1;dx<=1;dx++) V(dx,1,z,pick(STONE));
+for(let x=-1;x<=1;x++) V(x,1,31,pick(STONE));
+
+/* ---------- pagoda ---------- */
+const TIERS = [
+  {half:6, h:3, wall:'#e8d9b0', roof:'#2e6f8e'},
+  {half:5, h:3, wall:'#e8d9b0', roof:'#2e6f8e'},
+  {half:4, h:3, wall:'#f2e6c4', roof:'#3a7fa8'},
+  {half:3, h:3, wall:'#f2e6c4', roof:'#4a8fb8'},
+  {half:2, h:2, wall:'#fff3d6', roof:'#5a9ec8'},
+];
+let baseY = 2; // platform top
+TIERS.forEach((t,ti)=>{
+  const y0 = baseY;
+  // floor slab
+  box(-t.half,y0,-t.half, t.half,y0,t.half, '#c9b48a');
+  // walls: 3 high, pillars at corners, windows on south face
+  for(let y=y0+1;y<=y0+t.h;y++){
+    frame(-t.half,-t.half,t.half,t.half,y,t.wall);
+    // corner pillars (red)
+    V(-t.half,y,-t.half,'#c0392b'); V(t.half,y,-t.half,'#c0392b');
+    V(-t.half,y, t.half,'#c0392b'); V(t.half,y, t.half,'#c0392b');
+    // window: dark glass on south face, every other row
+    if(y%2===1) for(let x=-t.half+1;x<t.half;x++) if(x%2===0) V(x,y,t.half,'#20303a');
+  }
+  // roof: overhang 1, upturned eaves at corners (+1 y)
+  const ry = y0+t.h+1;
+  box(-t.half-1,ry,-t.half-1, t.half+1,ry,t.half+1, t.roof);
+  // eave tips
+  V(-t.half-1,ry+1,-t.half-1,t.roof); V(t.half+1,ry+1,-t.half-1,t.roof);
+  V(-t.half-1,ry+1, t.half+1,t.roof); V(t.half+1,ry+1, t.half+1,t.roof);
+  // ridge
+  for(let x=-t.half-1;x<=t.half+1;x++) V(x,ry+1,0,'#1d4e6b');
+  baseY = ry+2; // next tier sits above roof
+});
+/* finial + bell */
+V(0,baseY,0,'#d4af37'); V(0,baseY+1,0,'#d4af37'); V(0,baseY+2,0,'#d4af37');
+V(0,baseY+3,0,'#ffd700');
+/* stairs (south): farthest step lowest, closest step highest */
+for(let s=0;s<5;s++){
+  const y=1+s, z=12-s;
+  for(let x=-2;x<=2;x++) V(x,y,z,pick(STONE));
+}
+
+/* ---------- pond ---------- */
+const POND = {x:-18,z:18,w:12,d:8};
+for(let x=POND.x;x<POND.x+POND.w;x++) for(let z=POND.z;z<POND.z+POND.d;z++){
+  // replace ground voxel y=0 with water (we keep both; water sits on top)
+  V(x,1,z,pick(['#3a9ad9','#4db2e8','#2f8fc4']));
+}
+for(let i=0;i<6;i++) V(POND.x+2+i*2,2,POND.z+3,'#4fae4a'); // lily pads
+V(POND.x+3,2,POND.z+2,'#ff5a6e'); V(POND.x+8,2,POND.z+5,'#ff5a6e'); // lotus
+// rocks around pond
+for(let i=0;i<8;i++) V(POND.x+i*1.5|0,1,POND.z-1,'#9d9482');
+
+/* ---------- trees ---------- */
+function tree(x,z,kind){
+  // trunk
+  for(let y=1;y<=4;y++) V(x,y,z, y%2? '#8a5a2b':'#7a4e22');
+  const topY = 5;
+  if(kind==='cherry'){
+    const PINK=['#ffb7c5','#ff9ec4','#ffc9d6','#ff8fb3','#ffd9e6'];
+    for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++) for(let dy=0;dy<2;dy++){
+      if(dx*dx+dz*dz<=5) V(x+dx,topY+dy,z+dz,pick(PINK));
+    }
+    V(x,topY+2,z,'#ff8fb3');
+  } else if(kind==='pine'){
+    for(let dy=0;dy<3;dy++) for(let r=0;r<4;r++){
+      const a=r*1.57+dy;
+      V(x+Math.round(Math.cos(a)*2), topY+dy, z+Math.round(Math.sin(a)*2), '#2e7d32');
+    }
+    V(x,topY+3,z,'#2e7d32');
+  } else { // leafy
+    const LEAF=['#4fae4a','#63b653','#5fae4a','#7cc46a'];
+    for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++) for(let dy=0;dy<2;dy++){
+      if(dx*dx+dz*dz<=6) V(x+dx,topY+dy,z+dz,pick(LEAF));
+    }
+  }
+}
+const TREES = [
+  [-14,-10,'cherry'],[14,-12,'cherry'],[-20,8,'cherry'],[18,14,'cherry'],
+  [-24,-18,'leafy'],[24,-20,'leafy'],[-10,22,'leafy'],[10,24,'leafy'],
+  [-26,26,'pine'],[26,10,'pine'],[-8,-24,'pine'],[8,-26,'pine'],
+];
+TREES.forEach(([x,z,k])=>tree(x,z,k));
+
+/* bamboo grove */
+for(let i=0;i<6;i++){
+  const bx=22+i*2, bz=20+(i%2)*3;
+  for(let y=1;y<=6;y++) V(bx,y,bz, y%2? '#3f9e4d':'#57b25e');
+  V(bx,7,bz,'#2e7d32');
+}
+
+/* hedges */
+function hedge(x0,z0,x1,z1){
+  for(let x=x0;x<=x1;x++) for(let z=z0;z<=z1;z++) V(x,1,z,'#3f8f3f');
+  for(let x=x0;x<=x1;x++) for(let z=z0;z<=z1;z++) V(x,2,z,'#4fae4a');
+}
+hedge(-30,-30,-22,-30); hedge(22,-30,30,-30);
+hedge(-30,30,-22,30); hedge(22,30,30,30);
+
+/* stone lanterns */
+function lantern(x,z){
+  V(x,1,z,'#9d9482'); V(x,2,z,'#b8b0a0'); V(x,3,z,'#c9b48a');
+  V(x,4,z,'#ffd23f'); // glowing core
+  V(x,5,z,'#8a7a5a'); V(x-1,5,z,'#8a7a5a'); V(x+1,5,z,'#8a7a5a');
+}
+lantern(-6,10); lantern(6,10); lantern(-14,14); lantern(14,14);
+
+/* torii gate at entrance */
+V(-2,1,29,'#c0392b'); V(-2,2,29,'#c0392b'); V(-2,3,29,'#c0392b'); V(-2,4,29,'#c0392b');
+V( 2,1,29,'#c0392b'); V( 2,2,29,'#c0392b'); V( 2,3,29,'#c0392b'); V( 2,4,29,'#c0392b');
+for(let x=-3;x<=3;x++) V(x,5,29,'#c0392b');
+for(let x=-2;x<=2;x++) V(x,4,29,'#c0392b');
+
+/* fountain */
+for(let x=-1;x<=1;x++) for(let z=-1;z<=1;z++) V(x+20,1,z-18,'#b8b0a0');
+V(20,2,-18,'#4db2e8'); V(20,3,-18,'#4db2e8'); V(20,4,-18,'#4db2e8');
+
+/* clouds */
+for(let c=0;c<5;c++){
+  const cx=-20+c*10, cz=-20+((c*7)%40);
+  for(let i=0;i<6;i++) V(cx+i,26,cz+(i%3),'#ffffff');
+  V(cx+2,27,cz,'#ffffff');
+}
+
+/* ---------- three.js scene ---------- */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#87b5d6');
+scene.fog = new THREE.Fog('#87b5d6', 90, 220);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(30,24,34);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0,5,0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI/2 - 0.05;
+controls.minDistance = 8; controls.maxDistance = 120;
+
+const hemi = new THREE.HemisphereLight('#ffffff','#7a9a5a',0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff2d0',1.6);
+sun.position.set(40,60,20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-45; sun.shadow.camera.right=45;
+sun.shadow.camera.top=45; sun.shadow.camera.bottom=-45;
+scene.add(sun);
+
+/* instanced voxels */
+const geo = new THREE.BoxGeometry(1,1,1);
+const mat = new THREE.MeshStandardMaterial({roughness:0.85, metalness:0.05});
+const mesh = new THREE.InstancedMesh(geo, mat, voxels.length);
+mesh.castShadow = true; mesh.receiveShadow = true;
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1,1,1), col = new THREE.Color();
+voxels.forEach((v,i)=>{
+  m4.compose(new THREE.Vector3(v.x+0.5, v.y+0.5, v.z+0.5), q, s);
+  mesh.setMatrixAt(i,m4);
+  mesh.setColorAt(i, col.set(v.color));
+});
+mesh.instanceMatrix.needsUpdate = true;
+if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+scene.add(mesh);
+document.getElementById('voxelCount').textContent = voxels.length.toLocaleString() + ' voxels';
+document.getElementById('stats').textContent = 'Voxels: ' + voxels.length.toLocaleString() + ' · 5-tier pagoda · 4 cherry trees';
+
+/* falling cherry petals */
+const PETALS = 140;
+const petalGeo = new THREE.BufferGeometry();
+const pPos = new Float32Array(PETALS*3), pPhase = new Float32Array(PETALS), pSpeed = new Float32Array(PETALS);
+for(let i=0;i<PETALS;i++){
+  pPos[i*3]   = (Math.random()-0.5)*60;
+  pPos[i*3+1] = Math.random()*22 + 1;
+  pPos[i*3+2] = (Math.random()-0.5)*60;
+  pPhase[i] = Math.random()*Math.PI*2;
+  pSpeed[i] = 0.4 + Math.random()*0.8;
+}
+petalGeo.setAttribute('position', new THREE.BufferAttribute(pPos,3));
+const petals = new THREE.Points(petalGeo, new THREE.PointsMaterial({color:'#ff9ec4', size:0.45, transparent:true, opacity:0.95, depthWrite:false}));
+scene.add(petals);
+let petalsOn = true;
+
+/* ---------- UI ---------- */
+const views = {
+  overview:{pos:[30,24,34], tgt:[0,5,0]},
+  pagoda:{pos:[14,10,16], tgt:[0,8,0]},
+  pond:{pos:[-14,10,26], tgt:[-18,2,18]},
+  cherry:{pos:[-8,8,-4], tgt:[-14,6,-10]},
+};
+function setView(name){
+  const v = views[name]; if(!v) return;
+  camera.position.set(...v.pos);
+  controls.target.set(...v.tgt);
+  controls.update();
+}
+document.querySelectorAll('#views button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
+document.getElementById('btnReset').addEventListener('click',()=>setView('overview'));
+document.getElementById('btnRotate').addEventListener('click',e=>{
+  controls.autoRotate = !controls.autoRotate;
+  controls.autoRotateSpeed = 1.2;
+  e.target.classList.toggle('active', controls.autoRotate);
+});
+document.getElementById('btnPetals').addEventListener('click',e=>{
+  petalsOn = !petalsOn; petals.visible = petalsOn;
+  e.target.classList.toggle('active', petalsOn);
+});
+const moods = {
+  day:{bg:'#87b5d6', sun:1.6, hemi:0.9},
+  dusk:{bg:'#e8a06a', sun:0.9, hemi:0.55},
+  night:{bg:'#0e1a2e', sun:0.25, hemi:0.35},
+};
+document.querySelectorAll('#moodRow button').forEach(b=>b.addEventListener('click',()=>{
+  const m = moods[b.dataset.mood];
+  scene.background.set(m.bg); scene.fog.color.set(m.bg);
+  sun.intensity = m.sun; hemi.intensity = m.hemi;
+  document.querySelectorAll('#moodRow button').forEach(x=>x.classList.toggle('active', x===b));
+}));
+
+/* ---------- loop ---------- */
+function animate(){
+  requestAnimationFrame(animate);
+  const t = performance.now()/1000;
+  if(petalsOn){
+    const a = petalGeo.attributes.position.array;
+    for(let i=0;i<PETALS;i++){
+      a[i*3+1] -= pSpeed[i];
+      a[i*3] += Math.sin(t*1.4 + pPhase[i]) * 0.06;
+      if(a[i*3+1] < 0.5){ a[i*3+1] = 20 + Math.random()*3; a[i*3] = (Math.random()-0.5)*50; a[i*3+2] = (Math.random()-0.5)*50; }
+    }
+    petalGeo.attributes.position.needsUpdate = true;
+  }
+  controls.update();
+  renderer.render(scene,camera);
+}
+animate();
+document.getElementById('loading').remove();
+addEventListener('resize',()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
