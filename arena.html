@@ -68,6 +68,7 @@
   <div class="progress" id="progress">Loading…</div>
   <div class="toolbar">
     <select id="poolSelect" title="Model pool">
+      <option value="13">13 Models incl. Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (78 pairs)</option>
       <option value="12">12 Models incl. Ox Alpha &amp; DeepSeek 1214 (66 pairs)</option>
       <option value="10">10 Local Shootout + Neon Ref (45 pairs)</option>
     </select>
@@ -143,8 +144,12 @@ const EXTRA_CLOUD = [
   { id: 'ox-alpha', name: 'Ox Alpha (Cloud Ref)', tier: 'Cloud Ref', file: 'pagoda-ox-alpha.html', thumb: 'thumbs/pagoda-ox-alpha.jpg' },
   { id: 'deepseek-1214', name: 'DeepSeek V4.1-Flash-1214 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-deepseek-1214.html', thumb: 'thumbs/pagoda-deepseek-1017.jpg' },
 ];
+const NEW_CLOUD = [
+  { id: 'opus-56', name: 'Claude Opus 5.6 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-opus-56.html', thumb: 'thumbs/pagoda-opus-56.jpg' },
+];
 
-let poolKey = localStorage.getItem('pagoda_arena_pool') || '12';
+// _v2: every visit stored a pool choice, so the old key would keep returning visitors on the 12-model pool.
+let poolKey = localStorage.getItem('pagoda_arena_pool_v2') || '13';
 let mode = localStorage.getItem('pagoda_arena_mode') || 'live'; // 'live' | 'thumb'
 let models = [];
 let pairs = [];
@@ -157,9 +162,11 @@ function mulberry32(seed) {
 
 function initPool(pk, forceReset = false) {
   poolKey = pk;
-  localStorage.setItem('pagoda_arena_pool', pk);
+  localStorage.setItem('pagoda_arena_pool_v2', pk);
   document.getElementById('poolSelect').value = pk;
-  models = pk === '12' ? [...POOL_10, ...EXTRA_CLOUD] : [...POOL_10];
+  models = [...POOL_10];
+  if (pk !== '10') models.push(...EXTRA_CLOUD);
+  if (pk === '13') models.push(...NEW_CLOUD);
   const storeKey = `pagoda_arena_state_${pk}`;
   const saved = !forceReset && localStorage.getItem(storeKey);
   if (saved) {
