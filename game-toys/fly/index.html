@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Fly</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;height:100%;background:#1b1c33;overflow:hidden;cursor:none;user-select:none}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#h{pointer-events:none}
+#v{position:fixed;inset:0;background:linear-gradient(#2a3260,#c78d86 62%,#e9b9a0);transition:opacity 1.1s ease;pointer-events:none;z-index:5}
+#v.off{opacity:0}
+</style></head><body><canvas id="c"></canvas><canvas id="h"></canvas><div id="v"></div><script type="module" src="main.js"></script></body></html>
