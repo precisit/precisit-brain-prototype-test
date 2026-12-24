@@ -1,0 +1,45 @@
+// What single events sound like. Each gets the Mountain (dsp.js) and a few numbers; `add` takes tones [from Hz, to Hz, seconds, level], noise [Hz, width, seconds, level, attack, Hz at the end, low?], or a recorded clip.
+const { min, max } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const POLE = [[2310, 2300, .055, .20], [3490, 3480, .038, .13], [5230, 5220, .022, .08]];
+export const RECIPES = (IX, R) => {
+  const rr = (a, b) => a + (b - a) * R(), firm = m => 1 - m.p[IX.powder] * .9, clack = (m, at, pan, g) => m.hits.add({ at, pan, send:.3, gain:g * m.m.body, tones:[[rr(390, 450), 380, .020, .34], [rr(1120, 1260), 1120, .013, .30], [rr(2500, 2800), 2500, .007, .16]], noise:[2900, .7, .009, .45, .0008] }), tink = (m, at, pan, g) => { const k = rr(.94, 1.07); m.hits.add({ at, pan, send:.25, gain:g * m.m.body, tones:POLE.map(([a, b, d, q]) => [a * k, b * k, d * rr(.7, 1.3), q]), noise:[4200, .8, .005, .25, .0008] }); };
+  const thump = (m, at, pan, g) => { const f = firm(m), q = m.m.body; m.hits.add({ at, pan, send:.35, gain:g * q, tones:[[rr(105, 128), 46, .075, .85], [rr(215, 255), 120, .032, .42 * f + .1]], noise:[f > .5 ? rr(750, 1100) : 300, .5, f > .5 ? .042 : .13, .75, f > .5 ? .0015 : .012, 380, true] }); };
+  const crunch = (m, at, pan, g) => m.hits.add({ at, pan, send:.2, gain:g * m.m.body, noise:[rr(1500, 2600), .5, rr(.035, .08), .55, .002, 900] }), swish = (m, at, pan, pan1, g, f0, f1, att, dec) => m.hits.add({ at, pan, pan1, send:.2, gain:g, noise:[f0, .55, dec, .8, att, f1] });
+  const uff = (m, at, g, slow = 1) => m.hits.add({ at, pan:0, send:.12, gain:g * m.m.breath, clip:'uff' + (R() * 12 | 0), rate:rr(.92, 1.06) * slow });
+  return {
+    edge(side, p) { const o = side > 0 ? 0 : 1; this.skis[o].newEdge(p * .34, this.p); this.song.turn(side); this.cloth.move = max(this.cloth.move, p * .5); },
+    bite(side, p) { const o = side > 0 ? 0 : 1; this.skis[o].newEdge(p, this.p); this.skis[1 - o].newEdge(p * .3, this.p); if (this.p[IX.powder] > .4) thump(this, 0, side > 0 ? -.3 : .3, p * .22 * this.p[IX.powder]); },
+    // the edge lets go: the tearing tips over and falls
+    slip(a, side) { const pan = side > 0 ? -.4 : .4, ice = this.p[IX.ice], g = (.25 + .5 * a) * this.m.skid * firm(this); swish(this, 0, pan, pan * .6, g * .8, 5200, 900, .004, .085); this.hits.add({ pan, send:.2, gain:g, tones:[[240, 92, .05, .5]], noise:[1400, .6, .05, .5, .002, 500] }); if (ice > .3) for (let i = 0; i < 4; i++) this.skis[side > 0 ? 0 : 1].hit += .5; for (let i = 0; i < 3; i++) clack(this, .03 + i * rr(.045, .07), pan, .16 * a * (1 - i * .25) * firm(this)); },
+    // the bent ski springs back, and the body floats over
+    pop(p, jump) { this.cloth.move = max(this.cloth.move, .4 + p); swish(this, 0, 0, 0, .24 * p * this.m.bite, 900, 2600, .05, .06); if (jump || p > .5) { clack(this, .012, rr(-.3, .3), .10 * p); uff(this, .01, .10 * p); } },
+    takeoff(v) { const p = clamp(v / 22, .2, 1); clack(this, 0, -.3, .13 * p); clack(this, .022, .3, .11 * p); swish(this, 0, -.2, .2, .10 * p * this.m.body, 2400, 700, .02, .09); this.cloth.move = 1.2; },
+    land(p, clean, air) {
+      const g = (.10 + .95 * p) * clamp(.35 + air * 2, .35, 1), f = firm(this), pow = this.p[IX.powder], v = min(1, this.p[IX.speed] / 20); this.duck = max(this.duck, .4 + p); thump(this, 0, -.12, g * .8); thump(this, clean ? .007 : .035, .14, g * .62); crunch(this, .003, -.3, g * .5 * f); crunch(this, .011, .3, g * .42 * f);
+      if (f > .4) { clack(this, .002, -.35, .30 * g * f); clack(this, clean ? .012 : .052, .35, .30 * g * f); if (!clean) for (let i = 0; i < 3; i++) clack(this, .09 + i * rr(.04, .08), rr(-.5, .5), .14 * g); }
+      swish(this, .01, -.5, -.8, (.12 + .5 * pow) * g * this.m.spray, 1900, 900, .02, .10 + .28 * pow); swish(this, .02, .5, .8, (.12 + .5 * pow) * g * this.m.spray, 2100, 950, .025, .11 + .28 * pow); this.cloth.move = 1.5 * g; if (p > .24) uff(this, .035, .10 + .30 * p, 1.02 - .1 * p); for (const s of this.skis) s.newEdge(.3 * g, this.p);
+    },
+    lump(a, i) { this.lump(a, i); },
+    // a body in the snow: not cruel, and a little silly
+    crash(tree, v) { const p = clamp(v / 22, .35, 1); this.duck = 1; thump(this, 0, 0, 1.0 * p); thump(this, .05, rr(-.4, .4), .7 * p); crunch(this, .0, -.4, .8 * p); crunch(this, .03, .4, .7 * p); swish(this, .02, -.7, -.2, .6 * p * this.m.spray, 2600, 800, .03, .30); swish(this, .05, .7, .3, .6 * p * this.m.spray, 2300, 700, .04, .34);
+      for (let i = 0; i < 4; i++) clack(this, .02 + i * rr(.05, .11), rr(-.8, .8), .30 * p); for (let i = 0; i < 3; i++) tink(this, .08 + i * rr(.07, .16), rr(-.9, .9), .30 * p); uff(this, .015, .55 * p, .92); if (tree) { this.hits.add({ pan:0, send:.6, gain:.7 * p * this.m.body, tones:[[182, 160, .09, .8], [405, 380, .045, .5], [760, 720, .02, .3]], noise:[1100, .7, .02, .6, .001] }); snowfall(this, .25, 0, 1); } },
+    tumble(p) { const pan = rr(-.7, .7); thump(this, 0, pan, .55 * p); crunch(this, .004, pan, .6 * p); swish(this, 0, pan, pan * .5, .22 * p * this.m.spray, 2000, 800, .03, .12); if (R() < .55) clack(this, rr(.02, .09), rr(-.8, .8), .24 * p); if (R() < .4) tink(this, rr(.02, .1), rr(-.9, .9), .22 * p); if (R() < .45) uff(this, .02, .22 * p, rr(.95, 1.12)); this.cloth.move = 1.3 * p; },
+    // a pole that arrives after everybody else, then a shake, and the bindings
+    up() { const pan = rr(.4, .8) * (R() < .5 ? -1 : 1); [0, .17, .285, .36, .41, .445].forEach((t, i) => tink(this, t, pan, .17 * .74 ** i)); this.cloth.move = 1.8; clack(this, .30, -.2, .22); clack(this, .52, .2, .20); if (R() < .4) this.hits.add({ at:.62, send:.12, gain:.20 * this.m.breath, clip:'ouf0', rate:rr(1, 1.1) }); else this.hits.add({ at:.12, send:.1, gain:.22 * this.m.breath, clip:'out' + (R() * 3 | 0), rate:1.12 }); },
+    brush(tree, p, pan) { const g = .25 + .75 * p, m = this.m.pass; if (!tree) { this.hits.add({ pan, send:.35, gain:g * .8 * m, tones:[[882, 860, .034, .6], [1745, 1720, .018, .35], [2660, 2650, .010, .2]], noise:[1500, .8, .012, .5, .0008] }); swish(this, .015, pan, pan, g * .3 * m, 1500, 700, .01, .07); return; }
+      swish(this, 0, pan * .7, pan, g * .75 * m, 3400, 1500, .02, .11); swish(this, .02, pan * .5, pan, g * .5 * m, 900, 420, .03, .10); for (let i = 0; i < 11; i++) { const f = rr(1300, 5200); this.hits.add({ at:R() * R() * .24, pan:clamp(pan + rr(-.25, .25), -1, 1), send:.3, gain:g * rr(.12, .42) * m, tones:[[f, f * .97, rr(.003, .010), .5]], noise:[f * .8, 1.2, .004, .5, .0006] }); } snowfall(this, .3, pan, g); },
+    pass(pan, v, near, big) { const g = this.m.pass * clamp(v / 24, 0, 1.3) ** 1.7 * near * (.75 + .65 * big), d = clamp(1.5 / max(4, v), .03, .22); this.hits.add({ pan:pan * .35, pan1:pan, send:.2, gain:g, noise:[big ? 760 + 14 * v : 1500 + 20 * v, .6, d * 1.0, 1, d, big ? 420 : 800], dur:d * 6 }); },
+    pole(pan, g) { g *= rr(.35, 1); this.hits.add({ pan, send:.2, gain:g * this.m.body * firm(this) ** 2, tones:[[rr(2050, 2250), 2050, .006, .28], [930, 900, .010, .22]], noise:[3600, .7, .010, .5, .0008] }); this.hits.add({ at:.006, pan, send:.15, gain:g * this.m.body * firm(this), noise:[1500, .6, .032, .30, .004, 900] }); },
+    breath(kind, i, g, rate) { this.hits.add({ pan:.04, send:.04, gain:g * this.m.breath, clip:kind + i, rate, lp:7500 }); },
+    caw(i, pan, g, at) { this.hits.add({ at, pan, send:2.2, gain:g * this.m.place, clip:'caw' + i, rate:rr(.95, 1.03), lp:2300 }); },
+    // a ship on the fjord, kilometres away, and the mountains' answer
+    horn(g, pan) { const h = (t, len, k, q, p) => this.place.horns.push({ t:-t, len, k, g:g * q * this.m.place, l:0, pl:1 - .5 * max(0, p), pr:1 + .5 * min(0, p) }); h(0, 3.1, .045, 1, pan); h(2.3, 3.1, .02, .55, -pan); h(4.4, 3.1, .012, .32, pan * .3); },
+    // a cabin rolls over a mast
+    mast(g, pan) { for (let i = 0; i < 5; i++) { const t = i * .115 + (i > 2 ? .22 : 0), k = rr(.96, 1.04); this.hits.add({ at:t, pan, send:.9, gain:g * rr(.6, 1) * this.m.place, lp:1900, tones:[[205 * k, 196 * k, .07, .5], [512 * k, 505 * k, .05, .3], [1330 * k, 1320 * k, .025, .14]], noise:[700, .6, .03, .5, .002] }); } },
+    sigh() { this.hits.add({ at:.5, send:.1, gain:.30 * this.m.breath, clip:'sigh' + (R() * 3 | 0), lp:6000 }); },
+    others(list) { this.song.others(list, this.m.song * this.m.replay); },
+    replay(list) { this.song.replay(list, this.m.song * this.m.replay); },
+    start() { for (const [t, p] of [[.10, -.35], [.24, .35]]) this.hits.add({ at:t, pan:p, send:.3, gain:.055 * this.m.body, tones:[[410, 390, .016, .4], [1180, 1160, .009, .25]], noise:[1900, .6, .02, .5, .002] }); },
+  };
+  function snowfall(m, at, pan, g) { const n = 4 + (R() * 4 | 0); let t = at; for (let i = 0; i < n; i++) { t += rr(.05, .32); const p = clamp(pan * .6 + rr(-.3, .3), -1, 1); m.hits.add({ at:t, pan:p, send:.5, gain:g * rr(.10, .34) * m.m.pass, tones:[[rr(120, 170), 80, .03, .25]], noise:[rr(420, 800), .6, rr(.04, .09), .7, .006, 300, true] }); } swish(m, at + .1, pan * .5, pan * .5, g * .13 * m.m.pass, 3600, 2400, .25, .30); }
+};
