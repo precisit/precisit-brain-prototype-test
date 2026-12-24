@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pagoda Muse Glimmer 3.17bpw — Voxel Garden</title>
+<style>
+  :root{
+    --panel-bg: rgba(20, 24, 38, 0.82);
+    --panel-border: rgba(255,255,255,0.16);
+    --text: #f5f1e8;
+    --muted: #c9c2b4;
+    --accent: #ff8fab;
+    --accent2: #f2c14e;
+    --accent3: #7ec850;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; overflow:hidden; background:#0b1020; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color:var(--text); }
+  #canvas{ display:block; width:100vw; height:100vh; cursor:grab; touch-action:none; }
+  #canvas.dragging{ cursor:grabbing; }
+  .hud{ position:fixed; inset:0; pointer-events:none; z-index:5; }
+  .hud > *{ pointer-events:auto; }
+  header{
+    position:absolute; top:18px; left:50%; transform:translateX(-50%);
+    text-align:center; pointer-events:none; text-shadow:0 2px 18px rgba(0,0,0,.55);
+  }
+  header h1{ margin:0; font-size:clamp(20px,3.2vw,34px); letter-spacing:.04em; font-weight:800; }
+  header h1 .pink{ color:#ffb7c5; } header h1 .gold{ color:#f2c14e; }
+  header p{ margin:6px 0 0; font-size:13px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; }
+  #panel{
+    position:absolute; left:16px; top:86px; width:308px; max-height:calc(100vh - 120px);
+    overflow:auto; padding:14px 14px 12px; border-radius:18px;
+    background:var(--panel-bg); border:1px solid var(--panel-border);
+    backdrop-filter: blur(14px) saturate(140%); box-shadow:0 18px 50px rgba(0,0,0,.45);
+  }
+  #panel h2{ margin:2px 0 8px; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:#ffd9e2; }
+  #panel h3{ margin:14px 0 7px; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:#ffe9a8; }
+  #panel p.small{ margin:6px 0; font-size:12px; line-height:1.5; color:var(--muted); }
+  .row{ display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  button{
+    appearance:none; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.08);
+    color:var(--text); padding:7px 10px; border-radius:999px; font-size:12px; cursor:pointer;
+    transition:transform .12s ease, background .12s ease, border-color .12s ease;
+  }
+  button:hover{ background:rgba(255,255,255,.18); transform:translateY(-1px); }
+  button.active{ background:var(--accent2); color:#231a05; border-color:#ffe08a; font-weight:700; }
+  button.pink.active{ background:var(--accent); color:#2b0a14; border-color:#ffc2d1; }
+  button.green.active{ background:var(--accent3); color:#0a2b0a; border-color:#b8ff9a; }
+  .slider-row{ display:flex; align-items:center; gap:10px; margin:8px 0; font-size:12px; }
+  .slider-row input[type=range]{ flex:1; accent-color:#ff8fab; }
+  .slider-row input[type=number]{ width:64px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2); color:var(--text); border-radius:8px; padding:5px 7px; }
+  .toggle{ display:flex; align-items:center; gap:8px; font-size:13px; margin:7px 0; cursor:pointer; user-select:none; }
+  .toggle input{ accent-color:#ff8fab; width:16px; height:16px; }
+  .swatches{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0; }
+  .swatch{ width:34px; height:34px; border-radius:10px; border:2px solid rgba(255,255,255,.25); cursor:pointer; padding:0; }
+  .swatch span{ display:block; font-size:9px; margin-top:3px; }
+  .legend{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px 8px; font-size:11px; margin:6px 0; }
+  .legend i{ width:12px; height:12px; display:inline-block; border-radius:3px; vertical-align:-2px; margin-right:5px; border:1px solid rgba(0,0,0,.25); }
+  #stats{ font-size:12px; color:var(--muted); line-height:1.6; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:8px 10px; margin-top:10px; }
+  #infoCard{
+    position:absolute; right:16px; top:86px; width:260px; padding:12px 14px; border-radius:16px;
+    background:rgba(20,24,38,.85); border:1px solid var(--panel-border); backdrop-filter:blur(12px);
+    display:none; box-shadow:0 14px 40px rgba(0,0,0,.4);
+  }
+  #infoCard h3{ margin:0 0 6px; font-size:14px; }
+  #infoCard p{ margin:4px 0; font-size:12px; color:var(--muted); line-height:1.5; }
+  #infoCard .sw{ width:22px; height:22px; border-radius:6px; display:inline-block; vertical-align:middle; margin-right:8px; border:1px solid rgba(0,0,0,.3); }
+  #hint{
+    position:absolute; bottom:14px; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:12px; color:rgba(255,255,255,.85); text-shadow:0 2px 10px rgba(0,0,0,.6); pointer-events:none; white-space:nowrap;
+  }
+  #panelToggle{
+    position:absolute; left:16px; top:16px; z-index:10; display:none;
+  }
+  #loading{
+    position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(135deg,#1a2a5a,#3a1a4a,#5a2a3a); transition:opacity .6s ease;
+  }
+  #loading.done{ opacity:0; pointer-events:none; }
+  #loading .box{ text-align:center; }
+  #loading .box h1{ font-size:28px; margin:0 0 8px; }
+  #loading .box p{ color:#ffd9e2; }
+  .spinner{ width:44px; height:44px; border:4px solid rgba(255,255,255,.25); border-top-color:#ffb7c5; border-radius:50%; animation:spin 1s linear infinite; margin:18px auto; }
+  @keyframes spin{ to{ transform:rotate(360deg);} }
+  @media (max-width: 820px){
+    #panel{ top:auto; bottom:52px; left:10px; width:min(86vw,308px); max-height:52vh; transform:translateY(110%); transition:transform .35s ease; }
+    #panel.open{ transform:translateY(0); }
+    #panelToggle{ display:block; }
+    #infoCard{ top:auto; bottom:52px; right:10px; width:min(80vw,260px); }
+    header{ top:10px; } header p{ display:none; }
+    #hint{ display:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" aria-label="Interactive voxel pagoda garden"></canvas>
+
+<div id="loading"><div class="box"><h1>🌸 Pagoda Muse Glimmer</h1><p>Growing thousands of colourful voxels…</p><div class="spinner"></div><p id="loadMsg">Building pagoda, cherry trees &amp; pond…</p></div></div>
+
+<div class="hud">
+  <button id="panelToggle" aria-label="Toggle control panel">☰ Controls</button>
+  <header>
+    <h1><span class="pink">Pagoda</span> <span class="gold">Muse</span> Glimmer <span class="pink">3.17bpw</span></h1>
+    <p>A voxel garden of five tiers, cherry blossoms &amp; a koi pond</p>
+  </header>
+
+  <aside id="panel" aria-label="Scene controls">
+    <h2>🎥 Camera</h2>
+    <div class="row" id="presetRow">
+      <button data-preset="overview" class="active">Overview</button>
+      <button data-preset="pagoda">Pagoda</button>
+      <button data-preset="pond">Pond</button>
+      <button data-preset="cherry">Cherry Grove</button>
+      <button data-preset="aerial">Aerial</button>
+      <button data-preset="garden">Garden</button>
+    </div>
+    <div class="row">
+      <button id="resetBtn">⟲ Reset view</button>
+      <button id="snapBtn">📷 Snapshot PNG</button>
+    </div>
+    <p class="small">Drag to orbit · wheel / pinch to zoom · Shift+drag or right-drag to pan · double-click to reset · hover a voxel to inspect it.</p>
+
+    <h3>🌅 Time of day</h3>
+    <div class="slider-row"><span id="timeLabel">Noon</span><input id="timeSlider" type="range" min="0" max="100" value="28" aria-label="Time of day"></div>
+    <div class="slider-row"><span>Explode pagoda</span><input id="explodeSlider" type="range" min="0" max="100" value="0" aria-label="Exploded pagoda view"><span id="explodeVal">0%</span></div>
+
+    <h3>🎨 Palette</h3>
+    <div class="swatches" id="themeRow">
+      <button class="swatch active" data-theme="sakura" style="background:linear-gradient(135deg,#ffb7c5,#7ec850)" title="Sakura Dawn"><span>🌸</span></button>
+      <button class="swatch" data-theme="midnight" style="background:linear-gradient(135deg,#1a2a5a,#ffcc66)" title="Midnight Lanterns"><span>🌙</span></button>
+      <button class="swatch" data-theme="golden" style="background:linear-gradient(135deg,#ff9a3c,#ffcc66)" title="Golden Dusk"><span>🌇</span></button>
+      <button class="swatch" data-theme="winter" style="background:linear-gradient(135deg,#eef6ff,#9ac8ff)" title="Winter Snow"><span>❄</span></button>
+      <button class="swatch" data-theme="emerald" style="background:linear-gradient(135deg,#2ec850,#0a5a3a)" title="Emerald Garden"><span>🍃</span></button>
+    </div>
+    <p class="small" id="themeDesc">Sakura Dawn — bright spring, pink blossoms, blue roofs.</p>
+
+    <h3>✨ Effects</h3>
+    <label class="toggle"><input type="checkbox" id="autoRotate" checked> Auto-rotate</label>
+    <label class="toggle"><input type="checkbox" id="petalsToggle" checked> Falling cherry petals</label>
+    <label class="toggle"><input type="checkbox" id="rainToggle"> Rain</label>
+    <label class="toggle"><input type="checkbox" id="labelsToggle" checked> Landmark labels</label>
+    <label class="toggle"><input type="checkbox" id="firefliesToggle" checked> Fireflies &amp; koi</label>
+
+    <h3>🌱 Garden seed</h3>
+    <div class="slider-row"><input id="seedInput" type="number" value="20261224" aria-label="Garden seed"><button id="reseedBtn">Regrow</button></div>
+    <p class="small">Same seed = same garden. Try 42, 7, 1234 or 9999.</p>
+
+    <h3>🗺 Legend</h3>
+    <div class="legend">
+      <span><i style="background:#2e4a7a"></i>Roof</span>
+      <span><i style="background:#f2c14e"></i>Gold</span>
+      <span><i style="background:#ffb7c5"></i>Cherry</span>
+      <span><i style="background:#4aa8d8"></i>Pond</span>
+      <span><i style="background:#8a5a33"></i>Wood</span>
+      <span><i style="background:#7ec850"></i>Grass</span>
+    </div>
+    <div id="stats">Voxels: — · Faces: — · FPS: —</div>
+  </aside>
+
+  <div id="infoCard" role="status"></div>
+  <div id="hint">Drag to orbit &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Shift-drag to pan &nbsp;·&nbsp; Keys: <b>1–6</b> views · <b>R</b> reset · <b>Space</b> rotate · <b>P</b> petals · <b>L</b> labels · <b>S</b> snapshot</div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   Pagoda Muse Glimmer 3.17bpw
+   A self-contained voxel engine in vanilla JS + Canvas.
+   No external libraries, no build step: open in Chrome.
+   ============================================================ */
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let DPR = Math.min(window.devicePixelRatio || 1, 2);
+let W = 0, H = 0;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize); resize();
+
+/* ---------- seeded RNG ---------- */
+let _seed = 20261224;
+function rng(){ _seed |= 0; _seed = _seed + 0x6D2B79F5 | 0; let t = _seed; t = t + (t << 7) + (t >>> 3) | 0; t = t + (t << 5) + (t >>> 9) | 0; return ((t ^ t >>> 15) >>> 0) / 4294967296; }
+function rand(a,b){ return a + rng() * (b - a); }
+function randi(a,b){ return Math.floor(rand(a, b + 1)); }
+function pick(arr){ return arr[Math.floor(rng() * arr.length)]; }
+function hash2(x,z){ let h = (x * 73856093) ^ (z * 19349663) ^ ((x+z) * 834927); h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967296; }
+
+/* ---------- palettes ---------- */
+const BASE = {
+  grass:['#7ec850','#6abf45','#8ed95e','#5fb83a','#a8e06a'],
+  path:['#d9c9a8','#cbbd97','#e6dcc0','#bfae8a'],
+  stone:['#b8b0a0','#a89f8f','#c9c2b4','#9a9286'],
+  wood:['#8a5a33','#7a4a28','#9a6a3d','#6a3f22'],
+  darkWood:['#5a3a22','#4a2f1a','#6a452a'],
+  roof:['#2e4a7a','#24406e','#3a5a8a','#1e3560'],
+  roofEdge:['#c0392b','#e74c3c','#d94a3a'],
+  gold:['#f2c14e','#ffcf5e','#e0a92e','#ffe08a'],
+  white:['#f7f3e8','#efe8d8','#fff9ec'],
+  red:['#c0392b','#e74c3c','#d94a3a'],
+  pink:['#ffb7c5','#ff8fab','#ffd1dc','#ff6b9d','#ffc2d1'],
+  leaf:['#4a9a4a','#3a8a3a','#5ab85a','#2e7a3a'],
+  bamboo:['#7ac850','#5ab83a','#8ed95e'],
+  water:['#4aa8d8','#3a9ad0','#5ab8e8','#2e8ac8'],
+  sand:['#e8d8a8','#dcc98a'],
+  flowerRed:['#e74c3c','#ff5a4a','#c0392b'],
+  flowerYellow:['#f2c14e','#ffdd55','#e0a92e'],
+  flowerWhite:['#ffffff','#f7f3e8','#ffe9f5'],
+  flowerPurple:['#9a6ad8','#8a5ac8','#b07ae8'],
+  flowerBlue:['#4a8ad8','#3a7ac8','#6aa8e8'],
+  rock:['#9a9a9a','#8a8a8a','#a8a8a8'],
+  lantern:['#ffcc66','#ffdd88','#ffbb44'],
+  window:['#ffcc66','#ffdd88','#ffbb44'],
+  flag:['#e74c3c','#f7f3e8'],
+  snow:['#ffffff','#f4f9ff'],
+  mountain:['#6a9a5a','#5a8a4a','#7aa86a'],
+  maple:['#d84a3a','#e86a3a','#c83a2a','#f28a4a'],
+  pine:['#2e6a4a','#256a3a','#3a7a5a'],
+  willow:['#7ac850','#5ab85a','#8ed95e'],
+  trunk:['#6a4a2e','#5a3a22','#7a5a38'],
+  hedge:['#3a8a4a','#2e7a3a','#4a9a4a'],
+  koi:['#ff7a3a','#ff9a4a','#ff6a2a']
+};
+const THEMES = {
+  sakura:{ desc:'Sakura Dawn — bright spring, pink blossoms, blue roofs.', sky:['#ffd9a8','#ffb7c5','#7ec8ff'], overrides:{} },
+  midnight:{ desc:'Midnight Lanterns — deep blue night, glowing lanterns, fireflies.', sky:['#0a102e','#1a2a5a','#2a4a8a'], overrides:{
+    grass:['#2a4a5a','#244a5a','#2e5a6a'], leaf:['#2a5a4a','#244a3a'], pink:['#ff9ab8','#ff8aa8','#ffc2d1'],
+    roof:['#1a2a4a','#142a4a','#1e3560'], water:['#2a6a9a','#245a8a'], lantern:['#ffdd66','#ffec99','#ffcc44']
+  }},
+  golden:{ desc:'Golden Dusk — warm amber light, harvest colours.', sky:['#ff9a4a','#ffcc66','#ff7a5a'], overrides:{
+    grass:['#b8a84a','#a89a3a','#c8b85a'], leaf:['#8a9a3a','#7a8a2a'], pink:['#ff9a7a','#ff8a6a','#ffb08a'],
+    roof:['#6a4a2a','#5a3a22','#7a5a2a'], water:['#4a9ab8','#3a8ab8']
+  }},
+  winter:{ desc:'Winter Snow — frosted whites, pale blues, quiet garden.', sky:['#dfeeff','#cfe8ff','#eef6ff'], overrides:{
+    grass:['#eef6ff','#e2eef8','#dfe8f2'], leaf:['#b8d8e8','#a8c8d8'], pink:['#ffffff','#ffe9f5','#ffd1dc'],
+    roof:['#5a7a9a','#4a6a8a'], water:['#8ac8e8','#7ab8e8'], stone:['#d8e2ea','#c8d4e0']
+  }},
+  emerald:{ desc:'Emerald Garden — lush greens, jewel-bright foliage.', sky:['#a8ffcc','#7ec850','#3ac850'], overrides:{
+    grass:['#3ac850','#2ab83a','#4ad85a'], leaf:['#2ec850','#1a9a4a','#3ad85a'], pink:['#ff8ab8','#ff6a9a','#ffb7c5'],
+    roof:['#2a6a4a','#1e5a3a'], water:['#2ac8b8','#1ab8a8']
+  }}
+};
+let currentTheme = 'sakura';
+function paletteFor(cat){
+  const t = THEMES[currentTheme].overrides;
+  if(t && t[cat]) return t[cat];
+  return BASE[cat] || ['#cccccc'];
+}
+function colorFor(v){ const p = paletteFor(v.cat); return p[v.v % p.length]; }
+
+/* ---------- voxel store ---------- */
+let voxels = [];
+let index = new Set();
+function key(x,y,z){ return x+','+y+','+z; }
+function addVoxel(x,y,z,cat,opts){
+  x=Math.round(x); y=Math.round(y); z=Math.round(z);
+  const k=key(x,y,z); if(index.has(k)) return null;
+  index.add(k);
+  const v = Object.assign({x,y,z,cat,v:Math.floor(rng()*997),tier:0,type:''}, opts||{});
+  voxels.push(v); return v;
+}
+function addBox(x,y,z,dx,dy,dz,cat,opts){
+  for(let i=0;i<dx;i++) for(let j=0;j<dy;j++) for(let k=0;k<dz;k++) addVoxel(x+i,y+j,z+k,cat,opts);
+}
+function addSphere(cx,cy,cz,r,cat,density,opts){
+  for(let x=cx-r;x<=cx+r;x++) for(let y=cy-r;y<=cy+r;y++) for(let z=cz-r;z<=cz+r;z++){
+    const d=Math.sqrt((x-cx)**2+(y-cy)**2+(z-cz)**2);
+    if(d<=r && rng()<density) addVoxel(x,y,z,cat,opts);
+  }
+}
+
+/* ---------- scene building ---------- */
+let cloudGroups = [];
+let cherryCenters = [];
+let landmarks = [];
+let pondCenter = {x:18,z:14};
+
+function buildScene(seed){
+  _seed = seed; voxels=[]; index=new Set(); cloudGroups=[]; cherryCenters=[]; landmarks=[];
+  const pathSet = new Set();
+  const keyXZ=(x,z)=>x+','+z;
+  // winding path: south gate -> pagoda
+  let px=0, pz=34;
+  while(pz>-4){
+    for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) if(rng()<0.72) pathSet.add(keyXZ(px+dx,pz+dz));
+    px += randi(-1,1); px=Math.max(-4,Math.min(4,px)); pz--;
+  }
+  // branch to pond
+  px=2; pz=12;
+  while(px<16){ for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) if(rng()<0.6) pathSet.add(keyXZ(px+dx,pz+dz)); px++; if(rng()<0.5) pz+=randi(-1,1); }
+  // branch to tea house (east)
+  px=6; pz=6;
+  while(px<22){ for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) if(rng()<0.55) pathSet.add(keyXZ(px+dx,pz+dz)); px++; if(rng()<0.4) pz+=randi(-1,1); }
+
+  const beds=[{x:-12,z:-2,r:3},{x:12,z:-2,r:3},{x:-20,z:14,r:3},{x:20,z:20,r:3},{x:-8,z:18,r:2},{x:10,z:26,r:2},{x:-24,z:-10,r:2},{x:26,z:-8,r:2}];
+
+  // ground 71x71
+  for(let x=-35;x<=35;x++) for(let z=-35;z<=35;z++){
+    const dx=(x-pondCenter.x)/10, dz=(z-pondCenter.z)/7, d=Math.sqrt(dx*dx+dz*dz);
+    let cat;
+    if(d<1) cat='water';
+    else if(d<1.18) cat='sand';
+    else if(pathSet.has(keyXZ(x,z))) cat='path';
+    else if(beds.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+0.6)) cat='grass';
+    else if(hash2(x,z)<0.06) cat='path';
+    else cat='grass';
+    addVoxel(x,0,z,cat,{v:Math.floor(hash2(x,z)*997)});
+  }
+  // flower beds
+  const flowerCats=['flowerRed','flowerYellow','flowerWhite','flowerPurple','flowerBlue','pink'];
+  for(const b of beds){
+    for(let a=0;a<Math.PI*2;a+=0.45){
+      const fx=Math.round(b.x+Math.cos(a)*b.r), fz=Math.round(b.z+Math.sin(a)*b.r);
+      addVoxel(fx,1,fz,pick(flowerCats));
+      if(rng()<0.5) addVoxel(fx+1,1,fz,'leaf');
+    }
+    addSphere(b.x,1,b.z,1,'leaf',0.35);
+  }
+  // grass tufts & wildflowers
+  for(let i=0;i<420;i++){
+    const x=randi(-34,34), z=randi(-34,34);
+    if(pathSet.has(keyXZ(x,z))) continue;
+    const dx=(x-pondCenter.x)/10, dz=(z-pondCenter.z)/7;
+    if(Math.sqrt(dx*dx+dz*dz)<1.2) continue;
+    if(rng()<0.72) addVoxel(x,1,z,'leaf'); else addVoxel(x,1,z,pick(flowerCats));
+  }
+  // rocks
+  for(let i=0;i<26;i++){
+    const x=randi(-32,32), z=randi(-32,32);
+    addVoxel(x,1,z,'rock'); if(rng()<0.5) addVoxel(x,2,z,'rock'); if(rng()<0.4) addVoxel(x,1,z+1,'rock');
+    if(rng()<0.5) addVoxel(x,1,z,'leaf');
+  }
+
+  buildPagoda(0,-8);
+  buildTorii(0,30);
+  buildPavilion(24,2);
+  buildPond();
+  buildTrees();
+  buildBambooGrove(24,-24);
+  buildStoneLanterns();
+  buildFencesAndHedges();
+  buildMountains();
+  buildClouds();
+  landmarks = [
+    {name:'Pagoda', x:0,y:12,z:-8,desc:'Five-tier pagoda'},
+    {name:'Koi Pond', x:18,y:1,z:14,desc:'Lily pond & bridge'},
+    {name:'Cherry Grove', x:-18,y:5,z:8,desc:'Sakura trees'},
+    {name:'Torii Gate', x:0,y:4,z:30,desc:'South entrance'},
+    {name:'Tea House', x:24,y:3,z:2,desc:'East pavilion'},
+    {name:'Bamboo Grove', x:24,y:6,z:-24,desc:'Emerald bamboo'},
+    {name:'Stone Lanterns', x:-14,y:2,z:-14,desc:'Garden lanterns'}
+  ];
+}
+
+function buildPagoda(cx,cz){
+  // platform + front step
+  addBox(cx-8,1,cz-6,17,1,13,'stone');
+  addBox(cx-2,1,cz+7,5,1,1,'stone');
+  addBox(cx-2,0,cz+8,5,1,1,'stone');
+  // railings beside steps
+  for(const sx of [-3,3]) for(let y=2;y<=3;y++) addVoxel(cx+sx,y,cz+7,'darkWood');
+  for(let tier=0;tier<5;tier++){
+    const baseY = 1 + tier*5;
+    const hw = 6 - tier, hd = 5 - tier;
+    const roofY = baseY+3, roof2Y = baseY+4;
+    // floor
+    addBox(cx-hw,baseY,cz-hd,2*hw+1,1,2*hd+1,'stone');
+    // pillars (4 corners)
+    for(const [px,pz] of [[-hw,-hd],[hw,-hd],[-hw,hd],[hw,hd]]){
+      addVoxel(cx+px,baseY+1,cz+pz,'wood'); addVoxel(cx+px,baseY+2,cz+pz,'wood');
+      addVoxel(cx+px,baseY+1,cz+pz,'gold'); // overwritten guard: gold base attempt (kept if free)
+    }
+    // front & back walls
+    for(let i=-hw+1;i<=hw-1;i++){
+      for(const sz of [-hd,hd]){
+        if(sz===hd && Math.abs(i)<=1) continue; // door opening
+        addVoxel(cx+i,baseY+1,cz+sz,'white'); addVoxel(cx+i,baseY+2,cz+sz,'white');
+      }
+    }
+    // side walls
+    for(let i=-hd+1;i<=hd-1;i++){
+      for(const sx of [-hw,hw]){
+        addVoxel(cx+sx,baseY+1,cz+i,'white'); addVoxel(cx+sx,baseY+2,cz+i,'white');
+      }
+    }
+    // door (front)
+    addVoxel(cx,baseY+1,cz+hd,'red'); addVoxel(cx,baseY+2,cz+hd,'red');
+    addVoxel(cx+1,baseY+1,cz+hd,'red'); addVoxel(cx+1,baseY+2,cz+hd,'red');
+    addVoxel(cx,baseY+1,cz+hd+1,'gold');
+    // windows (warm glow)
+    for(const wx of [-2,2]){ addVoxel(cx+wx,baseY+1,cz+hd,'window'); addVoxel(cx+wx,baseY+1,cz-hd,'window'); }
+    // roof: wide slab, red edge, raised corners
+    const rw=hw+2, rd=hd+2;
+    for(let x=-rw;x<=rw;x++) for(let z=-rd;z<=rd;z++){
+      const edge = (x===-rw||x===rw||z===-rd||z===rd);
+      addVoxel(cx+x,roofY,cz+z, edge?'roofEdge':'roof',{tier});
+    }
+    // second roof layer + ridge
+    for(let x=-hw;x<=hw;x++) for(let z=-hd;z<=hd;z++) addVoxel(cx+x,roof2Y,cz+z,'roof',{tier});
+    for(let x=-hw-2;x<=hw+2;x++) addVoxel(cx+x,roof2Y+1,cz,'gold',{tier});
+    // eave corner tips
+    for(const [ex,ez] of [[-rw,-rd],[rw,-rd],[-rw,rd],[rw,rd]]) addVoxel(cx+ex,roofY+1,cz+ez,'gold',{tier});
+    // hanging lanterns under front roof
+    for(const lx of [-2,0,2]) addVoxel(cx+lx,roofY-1,cz+rd,'lantern',{tier});
+    // balcony railing posts on floor edge (only lower tiers)
+    if(tier<4){
+      for(let x=-hw;x<=hw;x+=2){ addVoxel(cx+x,baseY+1,cz+hd+1,'darkWood',{tier}); addVoxel(cx+x,baseY+1,cz-hd-1,'darkWood',{tier}); }
+    }
+  }
+  // golden spire + flag
+  for(let y=26;y<=30;y++) addVoxel(cx,y,cz,'gold');
+  for(let i=0;i<4;i++) addVoxel(cx+1+i,30,cz, i%2?'flag':'flag',{type:'flag'});
+  addVoxel(cx,31,cz,'gold');
+}
+
+function buildTorii(x,z){
+  for(const dx of [-3,3]) for(let y=1;y<=5;y++) addVoxel(x+dx,y,z,'red');
+  addBox(x-4,6,z,9,1,1,'red');
+  addBox(x-3,4,z,7,1,1,'red');
+  addVoxel(x,3,z,'red');
+}
+
+function buildPavilion(x,z){
+  addBox(x-3,1,z-2,7,1,5,'wood');
+  addBox(x-3,2,z-2,7,1,5,'white');
+  addBox(x-4,3,z-3,9,1,7,'roof');
+  addBox(x-3,4,z-2,7,1,5,'roofEdge');
+  addVoxel(x,2,z+3,'lantern'); addVoxel(x-2,2,z+3,'lantern');
+  addVoxel(x,1,z+3,'red');
+}
+
+function buildPond(){
+  // lily pads
+  for(let i=0;i<14;i++){
+    const a=rng()*Math.PI*2, r=rand(1,8);
+    addVoxel(Math.round(pondCenter.x+Math.cos(a)*r),1,Math.round(pondCenter.z+Math.sin(a)*r*0.7),'leaf');
+    if(rng()<0.5) addVoxel(Math.round(pondCenter.x+Math.cos(a)*r),1,Math.round(pondCenter.z+Math.sin(a)*r*0.7),'pink');
+  }
+  // arched wooden bridge (north-south over pond)
+  for(let t=-4;t<=4;t++){
+    const y=1+Math.round(1.6 - (t*t)*0.09);
+    addVoxel(pondCenter.x+t,y,pondCenter.z,'wood');
+    addVoxel(pondCenter.x+t,y+1,pondCenter.z,'darkWood');
+  }
+  // rocks around rim
+  for(let i=0;i<10;i++){
+    const a=rng()*Math.PI*2;
+    addVoxel(Math.round(pondCenter.x+Math.cos(a)*10),1,Math.round(pondCenter.z+Math.sin(a)*7),'rock');
+  }
+}
+
+function treeTrunk(x,z,h){
+  for(let y=1;y<=h;y++) addVoxel(x,y,z,'trunk');
+  return h;
+}
+function buildTrees(){
+  const cherry=[[-18,8],[-22,-6],[18,-12],[22,6],[-14,20],[12,22],[-26,2]];
+  for(const [x,z] of cherry){
+    const h=treeTrunk(x,z,randi(4,5));
+    cherryCenters.push({x,z,h});
+    addSphere(x,h+2,z,3,'pink',0.62);
+    addSphere(x,h+1,z,2,'pink',0.4);
+    addSphere(x,h+3,z,2,'flowerWhite',0.25);
+  }
+  const maples=[[-10,-18],[10,-20],[24,-4],[-28,-20]];
+  for(const [x,z] of maples){
+    const h=treeTrunk(x,z,4);
+    addSphere(x,h+2,z,3,'maple',0.6);
+  }
+  const pines=[[-26,-14],[26,-18],[-8,26],[28,26]];
+  for(const [x,z] of pines){
+    const h=treeTrunk(x,z,5);
+    for(let l=0;l<4;l++){
+      const r=3-l*0.6, y=h+1+l;
+      for(let dx=-3;dx<=3;dx++) for(let dz=-3;dz<=3;dz++)
+        if(Math.hypot(dx,dz)<=r && rng()<0.75) addVoxel(x+dx,y,z+dz,'pine');
+    }
+  }
+  // willow
+  const h=treeTrunk(28,18,4);
+  addSphere(28,h+1,18,3,'willow',0.55);
+  for(let i=0;i<12;i++) addVoxel(28+randi(-2,2),h-1,18+randi(-2,2),'willow');
+  // small garden trees
+  for(const [x,z] of [[-6,14],[6,-16],[16,10],[-16,-16]]){
+    const hh=treeTrunk(x,z,4);
+    addSphere(x,hh+2,z,2,'leaf',0.55);
+  }
+}
+
+function buildBambooGrove(cx,cz){
+  for(let i=0;i<14;i++){
+    const x=cx+randi(-4,4), z=cz+randi(-4,4), h=randi(7,11);
+    for(let y=1;y<=h;y++) addVoxel(x,y,z,'bamboo');
+    for(let j=0;j<4;j++) addVoxel(x+randi(-1,1),h+1,z+randi(-1,1),'leaf');
+  }
+}
+
+function buildStoneLantern(x,z){
+  addVoxel(x,1,z,'stone'); addVoxel(x,2,z,'stone');
+  addVoxel(x,3,z,'lantern');
+  addBox(x-1,4,z-1,3,1,3,'stone');
+  addVoxel(x,5,z,'stone');
+}
+function buildStoneLanterns(){
+  for(const [x,z] of [[-14,-14],[14,-14],[-14,10],[14,10],[-6,-20],[6,20]]) buildStoneLantern(x,z);
+}
+
+function buildFencesAndHedges(){
+  // south picket fence
+  for(let x=-20;x<=20;x+=2){ if(x===0) continue; addVoxel(x,1,32,'wood'); addVoxel(x,2,32,'wood'); }
+  addBox(-20,1,32,41,1,1,'darkWood');
+  // hedges west & east
+  addBox(-32,1,-10,1,2,20,'hedge');
+  addBox(32,1,-10,1,2,20,'hedge');
+  addBox(-32,1,12,1,2,10,'hedge');
+  addBox(32,1,12,1,2,10,'hedge');
+}
+
+function buildMountains(){
+  const peaks=[[-48,-32,9],[0,-52,11],[48,-32,9],[-54,8,8],[54,8,8]];
+  for(const [mx,mz,scale] of peaks){
+    for(let l=0;l<11;l++){
+      const r=Math.max(1,scale-l*0.85);
+      for(let dx=-Math.ceil(r);dx<=Math.ceil(r);dx++) for(let dz=-Math.ceil(r);dz<=Math.ceil(r);dz++){
+        if(Math.hypot(dx,dz)<=r && rng()<0.85) addVoxel(mx+dx,l+1,mz+dz, l>=9?'snow':'mountain');
+      }
+    }
+  }
+}
+
+function buildClouds(){
+  cloudGroups=[];
+  for(let c=0;c<4;c++){
+    const g=[]; const bx=-30+c*20, by=30+c*2, bz=-20+c*8;
+    for(let i=0;i<7;i++) g.push({x:bx+i*2, y:by, z:bz+randi(-1,1)});
+    cloudGroups.push(g);
+  }
+}
+
+/* ---------- camera & projection ---------- */
+const cam = { yaw:2.9, pitch:0.55, zoom:1.0, target:{x:0,y:4,z:0} };
+let explode = 0;
+let timeOfDay = 0.28; // 0 dawn, 0.5 noon, 1 midnight
+let autoRotate = true, petalsOn = true, rainOn = false, labelsOn = true, firefliesOn = true;
+let selected = null;
+
+function projectPoint(x,y,z,voxel){
+  let xx=x, yy=y, zz=z;
+  if(voxel && voxel.type==='flag') xx += Math.sin(performance.now()*0.002)*0.35;
+  if(voxel && voxel.tier) yy += voxel.tier * explode * 3;
+  const dx = xx - cam.target.x, dy = yy - cam.target.y, dz = zz - cam.target.z;
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  const x1 = dx*cy - dz*sy;
+  const z1 = dx*sy + dz*cy;
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  const y1 = dy*cp + z1*sp;
+  const zr = -dy*sp + z1*cp;
+  const D=140, depth=D+zr;
+  const baseZoom = Math.min(W,H)/110 * cam.zoom;
+  const s = (D*baseZoom)/depth;
+  return { sx: W/2 + x1*s, sy: H/2 - y1*s, depth, s, x1, y1, zr };
+}
+function rotateNormal(dx,dy,dz){
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  const x1 = dx*cy - dz*sy;
+  const z1 = dx*sy + dz*cy;
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  return { y: dy*cp + z1*sp, z: -dy*sp + z1*cp };
+}
+function shadeColor(hex,f){
+  const n=parseInt(hex.slice(1),16);
+  const r=Math.min(255,Math.round(((n>>16)&255)*f));
+  const g=Math.min(255,Math.round(((n>>8)&255)*f));
+  const b=Math.min(255,Math.round(((n)&255)*f));
+  return `rgb(${r},${g},${b})`;
+}
+const FACES=[
+  {dir:[1,0,0], shade:0.82, corners:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]},
+  {dir:[-1,0,0], shade:0.68, corners:[[0,0,0],[0,1,0],[0,1,1],[0,0,1]]},
+  {dir:[0,1,0], shade:1.0, corners:[[0,1,0],[1,1,0],[1,1,1],[0,1,1]]},
+  {dir:[0,-1,0], shade:0.55, corners:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]},
+  {dir:[0,0,1], shade:0.92, corners:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]},
+  {dir:[0,0,-1], shade:0.78, corners:[[0,0,0],[1,0,0],[1,1,0],[0,1,0]]}
+];
+function drawVoxel(v, now){
+  const c = projectPoint(v.x+0.5, v.y+0.5, v.z+0.5, v);
+  v._depth = c.depth;
+  let baseShade = 1;
+  if(v.cat==='lantern' || v.cat==='window') baseShade = 1 + 0.18*Math.sin(now*0.004 + (v.x+v.z)*0.7);
+  if(v.cat==='water') baseShade = 0.95 + 0.08*Math.sin(now*0.003 + (v.x+v.z)*0.6);
+  for(const f of FACES){
+    if(index.has(key(v.x+f.dir[0], v.y+f.dir[1], v.z+f.dir[2]))) continue;
+    const rn = rotateNormal(f.dir[0], f.dir[1], f.dir[2]);
+    if(rn.z >= -0.01) continue;
+    const pts = f.corners.map(([cx,cy,cz])=>{
+      const p = projectPoint(v.x+cx, v.y+cy, v.z+cz, v);
+      return [p.sx, p.sy];
+    });
+    let shade = f.shade * baseShade;
+    if(f.dir[1]===1 && index.has(key(v.x, v.y+1, v.z))) shade *= 0.82; // ambient occlusion
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for(let i=1;i<4;i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = shadeColor(colorFor(v), shade);
+    ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,0.14)'; ctx.lineWidth=1; ctx.stroke();
+  }
+}
+function drawCubeAt(x,y,z,size,color){
+  // simple cube: draw visible faces only (no occlusion)
+  const faces = FACES.filter(f=>rotateNormal(f.dir[0],f.dir[1],f.dir[2]).z < -0.01);
+  for(const f of faces){
+    const pts = f.corners.map(([cx,cy,cz])=>{
+      const p = projectPoint(x+cx*size, y+cy*size, z+cz*size, null);
+      return [p.sx, p.sy];
+    });
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for(let i=1;i<4;i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = shadeColor(color, f.shade); ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.stroke();
+  }
+}
+
+/* ---------- dynamic particles ---------- */
+let petals=[]; let fireflies=[]; let rainDrops=[];
+function initParticles(){
+  petals=[]; fireflies=[]; rainDrops=[];
+  for(let i=0;i<90;i++) petals.push({x:rand(-30,30), y:rand(1,14), z:rand(-30,30), vy:rand(0.4,0.9), ph:rand(0,6.28)});
+  for(let i=0;i<40;i++) fireflies.push({x:rand(-28,28), y:rand(1,7), z:rand(-28,28), ph:rand(0,6.28)});
+  for(let i=0;i<120;i++) rainDrops.push({x:rand(-40,40), y:rand(0,20), z:rand(-40,40), vy:rand(0.8,1.4)});
+}
+
+/* ---------- sky / background ---------- */
+function lerpColor(a,b,t){
+  const pa=parseInt(a.slice(1),16), pb=parseInt(b.slice(1),16);
+  const r=Math.round(((pa>>16)&255)*(1-t)+((pb>>16)&255)*t);
+  const g=Math.round(((pa>>8)&255)*(1-t)+((pb>>8)&255)*t);
+  const bl=Math.round((pa&255)*(1-t)+(pb&255)*t);
+  return `rgb(${r},${g},${bl})`;
+}
+function skyColors(){
+  const t=timeOfDay;
+  if(t<0.25) return [lerpColor('#ffb347','#ff9a6a',t/0.25), lerpColor('#ffcc88','#ffb7c5',t/0.25)];
+  if(t<0.55) return [lerpColor('#ff9a6a','#7ec8ff',(t-0.25)/0.3), lerpColor('#ffb7c5','#cfefff',(t-0.25)/0.3)];
+  if(t<0.8) return [lerpColor('#7ec8ff','#ff7a4a',(t-0.55)/0.25), lerpColor('#cfefff','#ffcc66',(t-0.55)/0.25)];
+  return [lerpColor('#ff7a4a','#0a102e',(t-0.8)/0.2), lerpColor('#ffcc66','#1a2a5a',(t-0.8)/0.2)];
+}
+function nightFactor(){ return Math.max(0,(timeOfDay-0.55)/0.45); }
+
+/* ---------- render loop ---------- */
+let lastT=performance.now(), fps=60, frameCount=0;
+function animate(){
+  const now=performance.now();
+  const dt=Math.min(0.05,(now-lastT)/1000); lastT=now;
+  fps = fps*0.92 + (1/Math.max(dt,0.001))*0.08;
+  if(autoRotate) cam.yaw += dt*0.12;
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const [skyTop, skyBot]=skyColors();
+  const grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,skyTop); grad.addColorStop(1,skyBot);
+  ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+
+  // stars & sun/moon
+  const nf=nightFactor();
+  if(nf>0.15){
+    ctx.fillStyle=`rgba(255,255,255,${nf*0.9})`;
+    for(let i=0;i<90;i++){
+      const x=(i*137)%W, y=(i*89)%(H*0.55);
+      ctx.fillRect(x,y,2,2);
+    }
+  }
+  const sunX=W-90, sunY=70;
+  ctx.beginPath(); ctx.arc(sunX,sunY,26,0,Math.PI*2);
+  ctx.fillStyle = nf>0.5 ? '#e8ecff' : '#ffec8a'; ctx.fill();
+  ctx.beginPath(); ctx.arc(sunX-8,sunY-6,20,0,Math.PI*2); ctx.fillStyle=grad; ctx.fill();
+
+  // clouds (behind)
+  for(let ci=0;ci<cloudGroups.length;ci++){
+    const off=((now*0.008 + ci*37)%140)-70;
+    for(const c of cloudGroups[ci]) drawCubeAt(c.x+off, c.y, c.z, 1, '#ffffff');
+  }
+
+  // sort voxels by depth (far first)
+  for(const v of voxels) v._depth = projectPoint(v.x+0.5, v.y+0.5, v.z+0.5, v).depth;
+  voxels.sort((a,b)=>b._depth-a._depth);
+  let facesDrawn=0;
+  for(const v of voxels){ const before=facesDrawn; drawVoxel(v, now); facesDrawn++; }
+
+  // koi in pond
+  if(firefliesOn){
+    const a=now*0.0006;
+    drawCubeAt(pondCenter.x+Math.cos(a)*7, 1.2, pondCenter.z+Math.sin(a)*4.5, 0.7, '#ff7a3a');
+    drawCubeAt(pondCenter.x+Math.cos(a+2.2)*7, 1.2, pondCenter.z+Math.sin(a+2.2)*4.5, 0.7, '#ff9a4a');
+  }
+  // fireflies
+  if(firefliesOn && nf>0.15){
+    for(const f of fireflies){
+      const p=projectPoint(f.x+Math.sin(now*0.001+f.ph)*1.5, f.y+Math.sin(now*0.002+f.ph)*0.6, f.z+Math.cos(now*0.001+f.ph)*1.5, null);
+      const g=ctx.createRadialGradient(p.sx,p.sy,0,p.sx,p.sy,9);
+      g.addColorStop(0,'rgba(255,255,140,0.9)'); g.addColorStop(1,'rgba(255,255,140,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(p.sx,p.sy,9,0,Math.PI*2); ctx.fill();
+    }
+  }
+  // petals
+  if(petalsOn){
+    for(const p of petals){
+      p.y -= p.vy*dt; p.x += Math.sin(now*0.002+p.ph)*0.02;
+      if(p.y<0.2){ p.y=rand(10,14); p.x=rand(-28,28); p.z=rand(-28,28); }
+      const pr=projectPoint(p.x,p.y,p.z,null);
+      ctx.fillStyle='rgba(255,140,170,0.85)';
+      ctx.beginPath(); ctx.ellipse(pr.sx,pr.sy,Math.max(2,pr.s*0.22),Math.max(1.5,pr.s*0.14),p.ph,0,Math.PI*2); ctx.fill();
+    }
+  }
+  // rain
+  if(rainOn){
+    ctx.strokeStyle='rgba(180,210,255,0.55)'; ctx.lineWidth=1;
+    for(const r of rainDrops){
+      r.y -= r.vy*dt*8; if(r.y<0) r.y=20;
+      const p=projectPoint(r.x,r.y,r.z,null);
+      ctx.beginPath(); ctx.moveTo(p.sx,p.sy); ctx.lineTo(p.sx+2,p.sy+12); ctx.stroke();
+    }
+  }
+  // birds
+  for(let b=0;b<3;b++){
+    const a=now*0.0004+b*2.1;
+    const p=projectPoint(Math.cos(a)*22, 16+Math.sin(a*2)*2, Math.sin(a)*22, null);
+    ctx.strokeStyle='rgba(20,20,30,0.8)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(p.sx-10,p.sy-4); ctx.lineTo(p.sx,p.sy); ctx.lineTo(p.sx+10,p.sy-4); ctx.stroke();
+  }
+  // selected highlight
+  if(selected){
+    const p1=projectPoint(selected.x,selected.y,selected.z,selected);
+    const p2=projectPoint(selected.x+1,selected.y+1,selected.z+1,selected);
+    ctx.strokeStyle='#f2c14e'; ctx.lineWidth=2;
+    ctx.strokeRect(Math.min(p1.sx,p2.sx), Math.min(p1.sy,p2.sy), Math.abs(p2.sx-p1.sx), Math.abs(p2.sy-p1.sy));
+  }
+  // labels
+  if(labelsOn){
+    ctx.font='600 12px system-ui'; ctx.textAlign='center';
+    for(const lm of landmarks){
+      const p=projectPoint(lm.x,lm.y,lm.z,null);
+      ctx.fillStyle='rgba(0,0,0,0.45)'; ctx.fillRect(p.sx-34,p.sy-26,68,16);
+      ctx.fillStyle='#fff'; ctx.fillText(lm.name,p.sx,p.sy-14);
+      ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.moveTo(p.sx,p.sy-10); ctx.lineTo(p.sx,p.sy); ctx.stroke();
+    }
+  }
+  // stats
+  frameCount++;
+  if(frameCount%30===0){
+    document.getElementById('stats').innerHTML =
+      `Voxels: <b>${voxels.length.toLocaleString()}</b> · Faces drawn: <b>${facesDrawn.toLocaleString()}</b> · FPS: <b>${Math.round(fps)}</b><br>Camera: yaw ${cam.yaw.toFixed(2)} · pitch ${cam.pitch.toFixed(2)} · zoom ${cam.zoom.toFixed(2)}`;
+  }
+  requestAnimationFrame(animate);
+}
+
+/* ---------- interaction ---------- */
+const pointers=new Map(); let dragging=false, lastX=0, lastY=0, dragMode='rotate';
+canvas.addEventListener('pointerdown', e=>{
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  dragging=true; canvas.classList.add('dragging');
+  dragMode = (e.shiftKey || e.button===2) ? 'pan' : 'rotate';
+  lastX=e.clientX; lastY=e.clientY;
+});
+canvas.addEventListener('pointermove', e=>{
+  if(pointers.has(e.pointerId)){
+    const prev=pointers.get(e.pointerId);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2){
+      // pinch zoom
+      const pts=[...pointers.values()];
+      const d=Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
+      if(prev._d) cam.zoom=Math.max(0.45,Math.min(2.6,cam.zoom*(d/prev._d)));
+      prev._d=d;
+    }
+  }
+  if(!dragging) return;
+  const dx=e.clientX-lastX, dy=e.clientY-lastY; lastX=e.clientX; lastY=e.clientY;
+  if(dragMode==='rotate'){ cam.yaw+=dx*0.006; cam.pitch=Math.max(0.15,Math.min(1.2,cam.pitch+dy*0.006)); }
+  else { cam.target.x += dx*0.06; cam.target.z += dy*0.06; }
+});
+canvas.addEventListener('pointerup', e=>{ pointers.delete(e.pointerId); dragging=false; canvas.classList.remove('dragging'); });
+canvas.addEventListener('pointercancel', e=>{ pointers.delete(e.pointerId); dragging=false; });
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  cam.zoom=Math.max(0.45,Math.min(2.6,cam.zoom*Math.exp(-e.deltaY*0.0012)));
+}, {passive:false});
+canvas.addEventListener('dblclick', ()=>resetView());
+canvas.addEventListener('pointermove', e=>{
+  if(dragging) return;
+  // throttled hover pick
+  if(e.timeStamp - (canvas._lastPick||0) < 90) return;
+  canvas._lastPick=e.timeStamp;
+  pickVoxel(e.clientX, e.clientY);
+});
+function pickVoxel(mx,my){
+  let best=null, bestDepth=Infinity;
+  for(const v of voxels){
+    const p=projectPoint(v.x+0.5, v.y+0.5, v.z+0.5, v);
+    const d=Math.hypot(p.sx-mx, p.sy-my);
+    if(d < Math.max(6, p.s*0.7) && p.depth<bestDepth){ best=v; bestDepth=p.depth; }
+  }
+  selected=best; showInfo(best);
+}
+function showInfo(v){
+  const card=document.getElementById('infoCard');
+  if(!v){ card.style.display='none'; return; }
+  card.style.display='block';
+  card.innerHTML=`<h3>Voxel inspected</h3>
+    <p><span class="sw" style="background:${colorFor(v)}"></span><b>${v.cat}</b> · tier ${v.tier||0}</p>
+    <p>Position: <b>(${v.x}, ${v.y}, ${v.z})</b></p>
+    <p>Colour: <b>${colorFor(v)}</b> · variation ${v.v}</p>
+    <p>Click empty space to clear. Drag to orbit, scroll to zoom.</p>`;
+}
+function resetView(){
+  cam.yaw=2.9; cam.pitch=0.55; cam.zoom=1.0; cam.target={x:0,y:4,z:0};
+  document.querySelector('#presetRow [data-preset="overview"]').classList.add('active');
+}
+function setPreset(name){
+  const P={
+    overview:{yaw:2.9,pitch:0.55,zoom:1.0,t:{x:0,y:4,z:0}},
+    pagoda:{yaw:2.9,pitch:0.45,zoom:1.6,t:{x:0,y:8,z:-8}},
+    pond:{yaw:2.4,pitch:0.5,zoom:1.5,t:{x:18,y:2,z:14}},
+    cherry:{yaw:2.2,pitch:0.5,zoom:1.4,t:{x:-18,y:4,z:8}},
+    aerial:{yaw:2.9,pitch:1.05,zoom:0.7,t:{x:0,y:0,z:0}},
+    garden:{yaw:2.9,pitch:0.5,zoom:1.1,t:{x:0,y:3,z:8}}
+  }[name];
+  if(!P) return;
+  cam.yaw=P.yaw; cam.pitch=P.pitch; cam.zoom=P.zoom; cam.target={...P.t};
+  document.querySelectorAll('#presetRow button').forEach(b=>b.classList.toggle('active', b.dataset.preset===name));
+}
+
+/* ---------- UI wiring ---------- */
+document.querySelectorAll('#presetRow button').forEach(b=>b.addEventListener('click',()=>setPreset(b.dataset.preset)));
+document.getElementById('resetBtn').addEventListener('click', resetView);
+document.getElementById('snapBtn').addEventListener('click', ()=>{
+  canvas.toBlob(blob=>{
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='pagoda-muse-glimmer-3.17bpw.png'; a.click();
+  },'image/png');
+});
+document.querySelectorAll('#themeRow .swatch').forEach(b=>b.addEventListener('click',()=>{
+  currentTheme=b.dataset.theme;
+  document.querySelectorAll('#themeRow .swatch').forEach(x=>x.classList.toggle('active', x===b));
+  document.getElementById('themeDesc').textContent=THEMES[currentTheme].desc;
+}));
+document.getElementById('timeSlider').addEventListener('input', e=>{
+  timeOfDay=e.target.value/100;
+  const lbl = timeOfDay<0.2?'Dawn':timeOfDay<0.45?'Morning':timeOfDay<0.65?'Noon':timeOfDay<0.85?'Dusk':'Midnight';
+  document.getElementById('timeLabel').textContent=lbl;
+});
+document.getElementById('explodeSlider').addEventListener('input', e=>{
+  explode=e.target.value/100;
+  document.getElementById('explodeVal').textContent=e.target.value+'%';
+});
+document.getElementById('autoRotate').addEventListener('change', e=>autoRotate=e.target.checked);
+document.getElementById('petalsToggle').addEventListener('change', e=>petalsOn=e.target.checked);
+document.getElementById('rainToggle').addEventListener('change', e=>rainOn=e.target.checked);
+document.getElementById('labelsToggle').addEventListener('change', e=>labelsOn=e.target.checked);
+document.getElementById('firefliesToggle').addEventListener('change', e=>firefliesOn=e.target.checked);
+document.getElementById('reseedBtn').addEventListener('click', ()=>{
+  const s=parseInt(document.getElementById('seedInput').value,10)||20261224;
+  buildScene(s); initParticles();
+});
+document.getElementById('panelToggle').addEventListener('click', ()=>{
+  document.getElementById('panel').classList.toggle('open');
+});
+document.addEventListener('keydown', e=>{
+  if(e.target.tagName==='INPUT') return;
+  const k=e.key.toLowerCase();
+  if(k==='r') resetView();
+  else if(k===' ') { e.preventDefault(); autoRotate=!autoRotate; document.getElementById('autoRotate').checked=autoRotate; }
+  else if(k==='p') { petalsOn=!petalsOn; document.getElementById('petalsToggle').checked=petalsOn; }
+  else if(k==='l') { labelsOn=!labelsOn; document.getElementById('labelsToggle').checked=labelsOn; }
+  else if(k==='s') document.getElementById('snapBtn').click();
+  else if(['1','2','3','4','5','6'].includes(k)) setPreset(['overview','pagoda','pond','cherry','aerial','garden'][+k-1]);
+});
+
+/* ---------- boot ---------- */
+buildScene(20261224);
+initParticles();
+requestAnimationFrame(()=>{
+  document.getElementById('loading').classList.add('done');
+  setTimeout(()=>document.getElementById('loading').remove(), 700);
+  animate();
+});
+</script>
+</body>
+</html>
