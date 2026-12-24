@@ -68,6 +68,7 @@
   <div class="progress" id="progress">Loading…</div>
   <div class="toolbar">
     <select id="poolSelect" title="Model pool">
+      <option value="14">14 Models incl. Astra 6.3, Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (91 pairs)</option>
       <option value="13">13 Models incl. Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (78 pairs)</option>
       <option value="12">12 Models incl. Ox Alpha &amp; DeepSeek 1214 (66 pairs)</option>
       <option value="10">10 Local Shootout + Neon Ref (45 pairs)</option>
@@ -140,16 +141,24 @@ const POOL_10 = [
   { id: 'qwen4-35b-4.23bpw-ssd', name: 'Qwen4-35B-A3B 4.23bpw-SSD', tier: '24 GB Mac', file: 'pagoda-qwen4-35b-4.23bpw-ssd.html', thumb: 'thumbs/pagoda-qwen4-35b-4.23bpw-ssd.jpg' },
   { id: 'flashnext-4.55bpw', name: 'Qwen3.8-Flash-Next 4.55bpw (180B)', tier: '96–128 GB Mac', file: 'pagoda-flashnext-4.55bpw.html', thumb: 'thumbs/pagoda-flashnext-4.55bpw.jpg' },
 ];
-const EXTRA_CLOUD = [
+const POOL_12 = [
+  ...POOL_10,
   { id: 'ox-alpha', name: 'Ox Alpha (Cloud Ref)', tier: 'Cloud Ref', file: 'pagoda-ox-alpha.html', thumb: 'thumbs/pagoda-ox-alpha.jpg' },
-  { id: 'deepseek-1214', name: 'DeepSeek V4.1-Flash-1214 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-deepseek-1214.html', thumb: 'thumbs/pagoda-deepseek-1017.jpg' },
+  { id: 'deepseek-1214', name: 'DeepSeek V4.1-Flash-1214 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-deepseek-1214.html', thumb: 'thumbs/pagoda-deepseek-1214.jpg' },
 ];
-const NEW_CLOUD = [
+const POOL_13 = [
+  ...POOL_12,
   { id: 'opus-56', name: 'Claude Opus 5.6 (Cloud)', tier: 'Cloud Ref', file: 'pagoda-opus-56.html', thumb: 'thumbs/pagoda-opus-56.jpg' },
 ];
+const POOL_14 = [
+  ...POOL_13,
+  { id: 'astra-6.3', name: 'Astra 6.3 (Cloud SOTA Reference)', tier: 'Cloud SOTA', file: 'pagoda-astra-6.3.html', thumb: 'thumbs/pagoda-astra-6.3.jpg' },
+];
+const pools = { 10: POOL_10, 12: POOL_12, 13: POOL_13, 14: POOL_14 };
 
-// _v2: every visit stored a pool choice, so the old key would keep returning visitors on the 12-model pool.
-let poolKey = localStorage.getItem('pagoda_arena_pool_v2') || '13';
+// Use the latest pool by default. Keep explicit choices and each pool's votes separately.
+const poolPreference = 'pagoda_arena_pool_v3';
+let poolKey = localStorage.getItem(poolPreference) || '14';
 let mode = localStorage.getItem('pagoda_arena_mode') || 'live'; // 'live' | 'thumb'
 let models = [];
 let pairs = [];
@@ -162,11 +171,8 @@ function mulberry32(seed) {
 
 function initPool(pk, forceReset = false) {
   poolKey = pk;
-  localStorage.setItem('pagoda_arena_pool_v2', pk);
   document.getElementById('poolSelect').value = pk;
-  models = [...POOL_10];
-  if (pk !== '10') models.push(...EXTRA_CLOUD);
-  if (pk === '13') models.push(...NEW_CLOUD);
+  models = pools[pk];
   const storeKey = `pagoda_arena_state_${pk}`;
   const saved = !forceReset && localStorage.getItem(storeKey);
   if (saved) {
@@ -341,7 +347,10 @@ function copyMarkdown() {
   setTimeout(() => { btn.textContent = 'Copy Markdown Table'; }, 1500);
 }
 
-document.getElementById('poolSelect').addEventListener('change', (e) => initPool(e.target.value));
+document.getElementById('poolSelect').addEventListener('change', (e) => {
+  localStorage.setItem(poolPreference, e.target.value);
+  initPool(e.target.value);
+});
 document.getElementById('modeBtn').addEventListener('click', () => {
   mode = mode === 'live' ? 'thumb' : 'live';
   localStorage.setItem('pagoda_arena_mode', mode);
