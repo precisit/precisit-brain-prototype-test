@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pagoda Neutrino-2 — Voxel Garden</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b0d1a;}
+  #app{position:fixed;inset:0;}
+  #hud{position:fixed;top:14px;left:14px;z-index:10;background:rgba(10,14,30,.55);
+       backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);border-radius:12px;
+       padding:10px 16px;color:#e8ecf4;font-family:Georgia,serif;font-size:13px;line-height:1.4;
+       pointer-events:none;}
+  #hud h1{margin:0;font-size:15px;letter-spacing:.06em;color:#ffd9e8;}
+  #hud p{margin:4px 0 0;font-size:11px;color:#c7d2e2;}
+  #hint{position:fixed;bottom:14px;right:14px;z-index:10;background:rgba(10,14,30,.55);
+        backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);border-radius:10px;
+        padding:8px 12px;color:#c7d2e2;font-family:Georgia,serif;font-size:11px;pointer-events:none;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud"><h1>PAGODA NEUTRINO-2</h1><p>A voxel garden pagoda · drag to orbit · scroll to zoom</p></div>
+<div id="hint">click to focus · space to reset</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a3a5e);
+scene.fog = new THREE.Fog(0x2a3a5e, 55, 140);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 400);
+camera.position.set(26, 18, 34);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 6;
+controls.maxDistance = 90;
+controls.target.set(0, 4, 0);
+
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.6);
+sun.position.set(30, 42, 18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -45; sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 120;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0x9db8e8, 0x3d4a2c, 0.75);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x8fb0ff, 0.35);
+fill.position.set(-25, 12, -20);
+scene.add(fill);
+
+const VOXEL = 0.5;
+const boxGeo = new THREE.BoxGeometry(VOXEL, VOXEL, VOXEL);
+
+function makeInstanced(count, colors, castShadow=true, receiveShadow=true){
+  const mesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({roughness:0.85, metalness:0.05}), count);
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  for(let i=0;i<count;i++){
+    dummy.position.set(colors[i][0], colors[i][1], colors[i][2]);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    col.set(colors[i][3]);
+    mesh.setColorAt(i, col);
+  }
+  mesh.castShadow = castShadow; mesh.receiveShadow = receiveShadow;
+  mesh.instanceMatrix.needsUpdate = true;
+  if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  return mesh;
+}
+
+// Grass
+const grass = [];
+for(let x=-24;x<=24;x++){
+  for(let z=-24;z<=24;z++){
+    const r = Math.hypot(x,z);
+    if(r>26) continue;
+    const dx = x*0.09, dz = z*0.09;
+    const n = Math.sin(dx*2.1)*Math.cos(dz*1.7) + Math.sin(dx*4.3+dz*2.9)*0.5;
+    const y = 0.25 + n*0.12;
+    const base = new THREE.Color(0x4d7a2f);
+    base.lerp(new THREE.Color(0x6f9a3a), (n+1.5)/3);
+    base.lerp(new THREE.Color(0x3a5d24), Math.random()*0.25);
+    grass.push([x, y, z, base.getHex()]);
+  }
+}
+scene.add(makeInstanced(grass.length, grass));
+
+// Pond
+const water = new THREE.Mesh(new THREE.CylinderGeometry(3.4,3.4,0.5,24),
+  new THREE.MeshStandardMaterial({color:0x3f7fc0, roughness:0.25, metalness:0.15, transparent:true, opacity:0.9}));
+water.position.set(-9, 0.55, 7);
+scene.add(water);
+const lilies = new THREE.Group();
+for(let i=0;i<6;i++){
+  const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.08,10),
+    new THREE.MeshStandardMaterial({color:0x2f6b2f, roughness:0.6}));
+  lp.position.set(-9 + Math.cos(i*1.1)*1.6, 0.85, 7 + Math.sin(i*1.1)*1.6);
+  lilies.add(lp);
+}
+for(let i=0;i<3;i++){
+  const f = new THREE.Mesh(new THREE.ConeGeometry(0.25,0.3,6), new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.5}));
+  f.position.set(-9 + Math.cos(i*2.2)*1.2, 1.05, 7 + Math.sin(i*2.2)*1.2);
+  lilies.add(f);
+}
+scene.add(lilies);
+
+// Path
+const path = [];
+for(let z=-16; z<=16; z++){
+  const x = Math.sin(z*0.35)*2.2;
+  const s = new THREE.Color(0x8d8a80).lerp(new THREE.Color(0xa8a4a0), Math.random());
+  path.push([x, 0.55, z, s.getHex()]);
+}
+scene.add(makeInstanced(path.length, path));
+
+// Lanterns
+const lanterns = [];
+for(let i=0;i<8;i++){
+  const t = i/8 * Math.PI*2;
+  const lx = Math.cos(t)*11, lz = Math.sin(t)*11;
+  lanterns.push([lx, 1.6, lz, 0xffd9a0]);
+}
+scene.add(makeInstanced(lanterns.length, lanterns));
+
+// Pagoda structure
+const pagoda = new THREE.Group();
+const wall = new THREE.MeshStandardMaterial({color:0xf2e8d5, roughness:0.7});
+const red = new THREE.MeshStandardMaterial({color:0x9c2b1e, roughness:0.6});
+const roof = new THREE.MeshStandardMaterial({color:0x1f2b3a, roughness:0.55, metalness:0.25});
+const gold = new THREE.MeshStandardMaterial({color:0xd4af37, roughness:0.35, metalness:0.7});
+
+function box(w,h,d,x,y,z,mat){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+  m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true;
+  pagoda.add(m); return m;
+}
+
+// Base
+box(7,1.2,7, 0,0.6,0, wall);
+box(7.6,0.5,7.6, 0,1.45,0, red);
+
+// 5 tiers
+let y = 1.7;
+for(let t=0;t<5;t++){
+  const w = 5.6 - t*0.7;
+  const h = 2.2;
+  box(w, h, w, 0, y + h/2, 0, wall);
+  // red balcony
+  box(w+0.9, 0.35, w+0.9, 0, y + h + 0.18, 0, red);
+  // roof: 4-sided pyramid
+  const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(w*0.78, 1.6, 4), roof);
+  roofMesh.rotation.y = Math.PI/4;
+  roofMesh.position.set(0, y + h + 0.35 + 0.8, 0);
+  roofMesh.castShadow = true;
+  pagoda.add(roofMesh);
+  // gold spire tip
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 4), gold);
+  spire.rotation.y = Math.PI/4;
+  spire.position.set(0, y + h + 0.35 + 1.6 + 0.45, 0);
+  pagoda.add(spire);
+  y += h + 1.95;
+}
+
+// Lanterns on roofs
+for(let t=0;t<5;t++){
+  const w = 5.6 - t*0.7;
+  const yTop = 1.7 + t*(2.2+1.95) + 2.2 + 0.35 + 1.6;
+  const l = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), new THREE.MeshStandardMaterial({color:0xffd9a0, emissive:0xffaa44, emissiveIntensity:1.2}));
+  l.position.set(0, yTop + 0.4, 0);
+  pagoda.add(l);
+}
+scene.add(pagoda);
+
+// Trees (instanced trunks + canopies)
+const trunks = [], canopies = [];
+const treePositions = [
+  [-14, 10], [14, 9], [-13, -9], [13, -10], [-6, -14], [7, -14], [-18, 2], [18, 3]
+];
+for(const [tx, tz] of treePositions){
+  const th = 3.5 + Math.random()*1.5;
+  trunks.push([tx, th/2, tz, 0x5a3a22]);
+  const canopy = new THREE.Color(0x2f6b2f).lerp(new THREE.Color(0x4d8a3a), Math.random());
+  canopies.push([tx, th + 0.5, tz, canopy.getHex()]);
+  canopies.push([tx+0.7, th + 1.1, tz, canopy.getHex()]);
+  canopies.push([tx-0.7, th + 1.1, tz, canopy.getHex()]);
+  canopies.push([tx, th + 1.6, tz, canopy.getHex()]);
+}
+scene.add(makeInstanced(trunks.length, trunks));
+scene.add(makeInstanced(canopies.length, canopies));
+
+// Cherry blossom trees (pink)
+const blossomTrunks = [], blossomCanopies = [];
+const blossomPos = [[-5, 12], [6, 12], [-8, -6], [9, -6]];
+for(const [bx, bz] of blossomPos){
+  const th = 3.0 + Math.random()*1.0;
+  blossomTrunks.push([bx, th/2, bz, 0x4a2e1a]);
+  const pink = new THREE.Color(0xffc2d8).lerp(new THREE.Color(0xff9fc0), Math.random());
+  blossomCanopies.push([bx, th+0.5, bz, pink.getHex()]);
+  blossomCanopies.push([bx+0.8, th+1.0, bz, pink.getHex()]);
+  blossomCanopies.push([bx-0.8, th+1.0, bz, pink.getHex()]);
+  blossomCanopies.push([bx, th+1.5, bz, pink.getHex()]);
+}
+scene.add(makeInstanced(blossomTrunks.length, blossomTrunks));
+scene.add(makeInstanced(blossomCanopies.length, blossomCanopies));
+
+// Falling blossom petals (instanced, animated)
+const petalCount = 120;
+const petals = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({color:0xff9fc0, roughness:0.6}), petalCount);
+const petalData = [];
+for(let i=0;i<petalCount;i++){
+  const bx = blossomPos[i % blossomPos.length][0], bz = blossomPos[i % blossomPos.length][1];
+  petalData.push({x: bx + (Math.random()-0.5)*2.5, y: 3.5 + Math.random()*2.5, z: bz + (Math.random()-0.5)*2.5, vy: 0.35 + Math.random()*0.3, drift: (Math.random()-0.5)*0.4});
+}
+scene.add(petals);
+
+// Fence
+const fence = [];
+for(let a=0;a<Math.PI*2;a+=Math.PI/16){
+  const fx = Math.cos(a)*15, fz = Math.sin(a)*15;
+  if(Math.abs(fx) < 3.5 && fz < 0) continue; // gate gap
+  fence.push([fx, 0.5, fz, 0x6b4a2a]);
+}
+scene.add(makeInstanced(fence.length, fence));
+
+// Benches
+const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2,0.4,0.7), new THREE.MeshStandardMaterial({color:0x6b4a2a, roughness:0.7}));
+bench.position.set(-4, 0.9, -6); bench.rotation.y = 0.4; bench.castShadow=true;
+scene.add(bench);
+
+// Lanterns glowing
+for(let i=0;i<8;i++){
+  const t = i/8*Math.PI*2;
+  const lm = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), new THREE.MeshStandardMaterial({color:0xffd9a0, emissive:0xffaa44, emissiveIntensity:1.5}));
+  lm.position.set(Math.cos(t)*11, 1.6, Math.sin(t)*11);
+  scene.add(lm);
+}
+
+// Animation
+const clock = new THREE.Clock();
+const dummy = new THREE.Object3D();
+const petalColor = new THREE.Color(0xff9fc0);
+
+function animate(){
+  const t = clock.getElapsedTime();
+  for(let i=0;i<petalCount;i++){
+    const p = petalData[i];
+    p.y -= p.vy * 0.016;
+    p.x += p.drift * 0.016;
+    if(p.y < 0.3){ p.y = 6.0; p.x = blossomPos[i % blossomPos.length][0] + (Math.random()-0.5)*2.5; p.z = blossomPos[i % blossomPos.length][1] + (Math.random()-0.5)*2.5; }
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(t*2 + i, t*1.5 + i*0.3, 0);
+    dummy.scale.set(1.6, 0.5, 1.6);
+    dummy.updateMatrix();
+    petals.setMatrixAt(i, dummy.matrix);
+  }
+  petals.instanceMatrix.needsUpdate = true;
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
