@@ -25,7 +25,7 @@ export function makeHands(q){
   const key = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
   h.read = (dt, ride) => {
     if (q.get('pilot')) { pilot ||= makePilot(q.get('pilot'), ride.world, +q.get('seed') || 1); Object.assign(h, pilot(dt, ride.s)); h.source = 'pilot'; h.any = true; return; }
-    const pads = h.deaf ? [] : [...(navigator.getGamepads?.() || [])].filter(p => p?.connected), pad = h.pad = pads.find(p => p.mapping === 'standard') || pads[0], b = i => pad?.buttons[i]?.value || 0;
+    const pad = h.pad = h.deaf ? null : whichPad(), b = i => pad?.buttons[i]?.value || 0;
     let px = pad?.axes[0] || 0, py = pad?.axes[1] || 0; middle(px, py, b(6) + b(7), dt); px -= rest.x; py -= rest.y; const l = Math.hypot(px, py), m = l < K.dead ? 0 : Math.min(1, (l - K.dead) / (K.full - K.dead)) / l; px *= m; py *= m; if (l > .3 || b(0) > .3 || b(6) > .1 || b(7) > .1) { h.source = 'pad'; mx = 0; }
     const side = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'); if (side) { if (kx * side < K.keyAtOnce) kx = side * K.keyAtOnce; kx = clamp(kx + side * K.keyGrow * dt); mx = 0; } else kx -= Math.sign(kx) * Math.min(Math.abs(kx), K.keyBack * dt);
     if (Math.abs(mx) < .2) mx -= mx * K.mouseHome * dt; const squeeze = key('ShiftLeft', 'ShiftRight', 'KeyW', 'ArrowUp') || mb & 1; kp += Math.max(-K.squeezeOut * dt, Math.min(K.squeezeIn * dt, squeeze - kp));
@@ -39,3 +39,9 @@ export function makeHands(q){
   };
   return h;
 }
+
+// The controller somebody holds. A Mac may show several things that call themselves controllers, and one that was lost and found again can leave a ghost stuck in its last position. So real ones first, and only a change counts.
+const was = new Map(); let held = null;
+function whichPad() { const all = [...(navigator.getGamepads?.() || [])].filter(p => p?.connected), real = all.filter(p => p.mapping === 'standard'), list = real.length ? real : all;
+  for (const p of list) { const id = p.index + p.id, now = p.buttons.map(b => b.pressed || b.value > .3 ? 1 : 0).join('') + p.axes.slice(0, 4).map(x => Math.round(x * 4)).join(), busy = p.buttons.some(b => b.pressed || b.value > .3) || p.axes.slice(0, 4).some(x => Math.abs(x) > .4); if (busy && was.get(id) !== now) held = id; was.set(id, now); }
+  return list.find(p => p.index + p.id === held) || list[0] || null; }

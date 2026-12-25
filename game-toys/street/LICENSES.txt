@@ -1,0 +1,2 @@
+Map data © OpenStreetMap contributors, available under the Open Database License 1.0 (ODbL): https://www.openstreetmap.org/copyright
+play/town/*.json is a database derived from it and is available under the same licence.

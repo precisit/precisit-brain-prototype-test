@@ -22,4 +22,4 @@
 | Raven | [Raven in Teller, AK](https://freesound.org/s/170654/) | Raveler1 |
 | Voices at the bottom | [french ski ressort down the slopes](https://freesound.org/s/558792/) | bruno.auzet |
 
-**Skiing together** uses the jsflow SDK 1.3.3 (jsflow SDK licence: free to use with the jsflow service). It isn't in these files: the page fetches it from `cdn.jsflow.com`, checked by its fingerprint, only when somebody invites or is invited. The QR code is our own code.
+**Skiing together** uses the jsflow SDK 1.3.4 (jsflow SDK licence: free to use with the jsflow service). It isn't in these files: the page fetches it from `cdn.jsflow.com`, checked by its fingerprint, only when somebody invites or is invited. The QR code is our own code.
