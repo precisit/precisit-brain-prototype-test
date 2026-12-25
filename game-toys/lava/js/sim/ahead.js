@@ -1,0 +1,18 @@
+// Where would it go from here if nothing changed? Asked again and again, a few tries in each step of the clock, on the ground as it lies at this moment.
+// Each try walks downhill from a place where lava comes or runs now, over ground made a little uneven by chance (as forecasts of real lava do). The unevenness is as great as the lava will be deep:
+// so a wall it could climb is crossed by some of the tries, and a wall that is high enough by none.
+// (What the player sees of this is water: the brook, and the flood before each surge, see water.js. These numbers are for tests, for the laboratory, and for whoever wants to know.)
+// Only for the eyes: it never changes a run. A weak computer may do fewer tries (share), or none.
+import { TUNE } from './tuning.js'; import { G, N } from './earth.js'; import { LN, LC } from './lava.js'; import { rnd } from './num.js'; import { Way, WW, WD } from './way.js';
+const A = TUNE.ahead, NN = WW * WD;
+export class Ahead {
+  // likely: 0..1 how probable it is that lava comes here; when: seconds until then, about. One number for each metre: z * 256 + x. roads: share of the tries that end in [west, town, east, nowhere]
+  constructor(world) { this.world = world; this.likely = new Float32Array(NN); this.when = new Float32Array(NN); this.roads = [0, 0, 0, 0]; this.share = 1; const L = world.lava, H = world.earth.H; this.no = 0;
+    this.way = new Way(k => { const x = k & 255, z = k >> 8, i = z * 2 * LN + x * 2, r = rnd(k >> 2 & 63 | (z >> 2) << 6, this.no, 3) + rnd(k, this.no, 5) * .35; return (z < 256 ? ((H[z * 4 * N + x * 4 + 1] + H[(z * 4 + 2) * N + x * 4 + 3]) / 2 + (L.M[i] + L.K[i] + L.M[i + LN + 1] + L.K[i + LN + 1]) / 2) / G : (L.ground[i] + L.M[i] + L.K[i]) / G) + r * this.tall; }, k => k >= 65536 && L.low[(k >> 8) * 2 * LN - LN * LN + (k & 255) * 2] < 0); this.reset(); }
+  reset() { this.likely.fill(0); this.tall = A.uneven; this.when.fill(999); this.no = 0; this.busy = false; this.row = 0; this.roads.fill(0); }
+  // where to begin: the places where it comes out, those that warn, and moving edges
+  start() { const L = this.world.lava, no = this.no, s = L.sources.filter(a => a.power > .02 || a.warning > .1 || a.kind === 'mountain'), f = L.frontCells; if (s.length && (no % 3 !== 0 || !f.length)) { const a = s[Math.floor(no / 2) % s.length]; return [a.x + (rnd(no, 1) - .5) * 5, a.z + (rnd(no, 2) - .5) * 5, a.kind === 'mountain' ? 20 : 8]; } if (f.length) { const i = f[Math.floor(rnd(no, 3) * f.length)]; return [(i & 511) * LC, (i >> 9) * LC, 8]; } return null; }
+  end() { const w = this.way.w, { path, time, how } = this.way, { likely, when } = this, g = .16; for (let q = 0; q < w.n; q++) { const k = path[q]; likely[k] += (1 - likely[k]) * g; when[k] = when[k] > 900 ? time[q] : when[k] + (time[q] - when[k]) * .25; } const r = how !== 'sea' || w.x256 < 0 ? 3 : w.x256 < 90 ? 0 : w.x256 < 181 ? 1 : 2; for (let q = 0; q < 4; q++) this.roads[q] += ((q === r ? 1 : 0) - this.roads[q]) * .05; this.busy = false; }
+  step() { const share = this.share, M = this.world.mountain; if (share <= 0) return; if (M.next) this.tall = A.uneven * Math.cbrt(M.next / 25); let left = A.most * share; for (let n = 0; n < Math.max(1, A.walks * share) && left > 20; n++) { if (!this.busy) { this.no++; const s = this.start(); if (!s) break; this.way.begin(s[0], s[1], s[2], A.holds, A.speed); this.busy = true; } left -= this.way.walk(left); if (this.way.how) this.end(); }
+    const keep = 1 - 16 / 60 / A.forgets, a = this.likely, rows = WD / 16; for (let i = this.row * rows * WW, e = i + rows * WW; i < e; i++) { const v = a[i]; if (v !== 0) { if (v < .012) { a[i] = 0; this.when[i] = 999; } else a[i] = v * keep; } } this.row = (this.row + 1) & 15; }
+}

@@ -1,0 +1,2 @@
+import { Voices, KNOBS } from './dsp.js';
+registerProcessor('hill', class extends AudioWorkletProcessor { static get parameterDescriptors() { return KNOBS.map(name => ({ name, defaultValue: 0, automationRate: 'k-rate' })); } constructor() { super(); this.v = new Voices(sampleRate); this.g = {}; } process(i, o, p) { for (const k of KNOBS) this.g[k] = p[k][0]; this.v.fill(this.g, o[0][0], o[0][1] || o[0][0]); return true; } });

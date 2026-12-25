@@ -1,0 +1,7 @@
+// Simpler pictures for weaker computers. One list, so that it is easy to see what is given up, and in which order. Nothing here changes what the lava does.
+export const LEVELS = [
+  { name: 'full', least: .04, plain: false, fume: 14, cloud: 34, pieces: 1, glow: 0, crater: 2 },    // least: sets of skin that count for less are not read; plain: rougher reading of the drift; fume, cloud: steps through the smoke; glow: pictures between two rounds of thrown light; crater: shadows from its fire near and far, near, none
+  { name: 'middle', least: .16, plain: false, fume: 8, cloud: 22, pieces: .5, glow: 2, crater: 1 },
+  { name: 'simple', least: .28, plain: true, fume: 0, cloud: 12, pieces: .25, glow: 3, crater: 0 },
+];
+export function setLevel(view, n) { const L = LEVELS[n], m = view.lavaBody.mesh.material; view.level = n; m.defines = { LEAST: L.least.toFixed(2), ...(L.plain ? { PLAIN: 1 } : {}) }; m.needsUpdate = true; view.pipe.beams.uniforms.uFumeN.value = L.fume; view.mountain.cloud.uniforms.uSteps.value = L.cloud; for (const f of [...view.springs.f, view.mountain.bursts]) f.share = L.pieces; view.springs.share = .4 + .6 * L.pieces; view.thrown.strands = L.pieces > .9 ? 2 : L.pieces > .4 ? 1 : 0; view.glow.slow = L.glow; view.pipe.ventOn = L.crater > 0; view.pipe.wide = L.crater > 1; view.uni.uVentS.value = L.crater ? 1 : 0; view.uni.uFine.value = n ? 0 : 1; view.stones.userData.not = n ? ['far', 'ventfar', 'moon', 'vent', 'lamp'] : ['far', 'ventfar']; }
