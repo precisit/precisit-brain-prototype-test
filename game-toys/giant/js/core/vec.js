@@ -1,0 +1,5 @@
+// Three numbers in a row. Nothing is changed in place: every call gives a new one.
+export const add = (a, b, s = 1) => [a[0]+b[0]*s, a[1]+b[1]*s, a[2]+b[2]*s], sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]], mul = (a, s) => [a[0]*s, a[1]*s, a[2]*s], dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]], len = a => Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]), dist = (a, b) => len(sub(a, b)), unit = (a, other = [0, 1, 0]) => { const l = len(a); return l > 1e-6 ? mul(a, 1/l) : other; },
+  flat = (a, n) => add(a, n, -dot(a, n)), mix = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t], UP = [0, 1, 0];
+export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a+(b-a)*t, ease = (a, b, v) => { v = clamp((v-a)/(b-a)); return v*v*(3-2*v); }, soft = (rate, dt) => 1-Math.exp(-rate*dt), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), toward = (v, goal, step) => Math.abs(goal-v) <= step ? goal : v+Math.sign(goal-v)*step;

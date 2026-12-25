@@ -2,7 +2,7 @@
 // What goes: 20 small parcels a second to each friend (pack.js), best effort; and a few letters that must arrive: hello, words, tracks, "my window is hidden".
 import { pack, unpack, unpackLine, packLine, enc, dec, tame, SAY, WIRE } from './pack.js'; import { Sender } from './send.js';
 export const NET = {
-  sdk: 'https://cdn.jsflow.com/v1.3.3/jsflow.js',   // pinned; index.html holds its fingerprint
+  sdk: 'https://cdn.jsflow.com/v1.3.4/jsflow.js',   // pinned; index.html holds its fingerprint
   app: 'pk_T8xAPJjv8dicMROlW1U3uIBUscIudu3aFvD3',   // a publishable key: made to be seen, works only from the addresses its owner allows
   room: 22,            // letters in a room's name, 6 bits each: nobody guesses it
   parcels: [30, 60],   // a second and at once: more than this from one friend is thrown away unread
