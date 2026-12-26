@@ -68,6 +68,7 @@
   <div class="progress" id="progress">Loading…</div>
   <div class="toolbar">
     <select id="poolSelect" title="Model pool">
+      <option value="16">16 Models incl. Hy4.1-flash 2.88bpw*, glimmer-air 3.17bpw, Astra 6.3, Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (120 pairs)</option>
       <option value="15">15 Models incl. glimmer-air 3.17bpw, Astra 6.3, Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (105 pairs)</option>
       <option value="14">14 Models incl. Astra 6.3, Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (91 pairs)</option>
       <option value="13">13 Models incl. Opus 5.6, Ox Alpha &amp; DeepSeek 1214 (78 pairs)</option>
@@ -159,11 +160,15 @@ const POOL_15 = [
   ...POOL_14,
   { id: 'muse-glimmer-3.17bpw', name: 'Muse-Glimmer-1.5 3.17bpw (glimmer-air)', tier: '16 GB MacBook Air', file: 'pagoda-muse-glimmer-3.17bpw.html', thumb: 'thumbs/pagoda-muse-glimmer-3.17bpw.jpg' },
 ];
-const pools = { 10: POOL_10, 12: POOL_12, 13: POOL_13, 14: POOL_14, 15: POOL_15 };
+const POOL_16 = [
+  ...POOL_15,
+  { id: 'hy41-flash-2.88bpw-fixed', name: 'Hy4.1-flash 2.88bpw (219B, 3-line fix)', tier: '64 GB Mac*', file: 'pagoda-hy41-flash-2.88bpw-fixed.html', thumb: 'thumbs/pagoda-hy41-flash-2.88bpw-fixed.jpg' },
+];
+const pools = { 10: POOL_10, 12: POOL_12, 13: POOL_13, 14: POOL_14, 15: POOL_15, 16: POOL_16 };
 
 // Use the latest pool by default. Keep explicit choices and each pool's votes separately.
-const poolPreference = 'pagoda_arena_pool_v4';
-let poolKey = localStorage.getItem(poolPreference) || '15';
+const poolPreference = 'pagoda_arena_pool_v5';
+let poolKey = localStorage.getItem(poolPreference) || '16';
 let mode = localStorage.getItem('pagoda_arena_mode') || 'live'; // 'live' | 'thumb'
 let models = [];
 let pairs = [];
