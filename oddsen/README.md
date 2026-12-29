@@ -9,14 +9,19 @@ väljer själv: säkra potten, eller slå igen och riskera allt.
 
 ## Regler (samma poängtabell som i spelet)
 
-Sex tärningar slås. Efter varje kast måste du spara minst en poänggivande
-tärning eller kombination, och sedan väljer du:
+Farkle är ett tvåspelarspel (fler spelare fungerar, de turas om i ordning).
+Sex tärningar slås och minst en poänggivande tärning måste läggas åt sidan varje
+kast. Sedan väljer du:
 
-- **Stanna** — potten för turen läggs till din total och turen går vidare.
-- **Slå igen** — de sparade tärningarna läggs åt sidan och du slår om resten.
+- **Slå igen** — de markerade tärningarna läggs åt sidan och du slår om resten.
   Slår du en **krasch** (inga poänggivande tärningar) förlorar du hela potten
   för turen. Använder du alla sex tärningarna får du slå om alla sex — men det
   är fortfarande samma tur, så en krasch kostar hela potten.
+- **Stanna (score and pass)** — turen tar slut och potten läggs till din total.
+  De tärningar du markerat i det här kastet räknas in; har du inte markerat
+  något säkras bara potten du redan tjänat. Poängen från ett kast räknas bara
+  för det kastet — du kan inte spara en etta och lägga till två ettor från
+  nästa kast.
 
 | Kombination | Poäng |
 |---|---|
@@ -27,7 +32,7 @@ tärning eller kombination, och sedan väljer du:
 | Stege 1–5 / 2–6 | 500 / 750 |
 | Hel stege 1–6 | 1500 |
 
-Först till målpoängen (2000, 4000 eller 6000 — värden väljer) vinner.
+Först till målpoängen (2000, 4000 eller 6000 — värden väljer, standard 4000) vinner.
 
 ## Sannolikhetsdelen
 
@@ -76,12 +81,12 @@ Node 22 eller nyare, inget att installera:
 node --test test/
 ```
 
-29 tester täcker poängtabellen mot KCD:s värden (en etta 100, tre sexor 600,
+34 tester täcker poängtabellen mot KCD:s värden (en etta 100, tre sexor 600,
 fyra ettor 2000, sex tvåor 1600, stegar 500/750/1500 …), att en tärning som
 inte ingår i en kombination gör valet ogiltigt, kraschsannolikheterna, samt
-hela turflödet: spara → slå igen, krasch som nollställer potten, "alla sex
-tärningar" som ger nya sex tärningar, säkring, målpoäng och frånkopplade
-spelare.
+hela turflödet: spara → slå igen, "stanna" som räknar in de markerade
+tärningarna, krasch som nollställer potten, "alla sex tärningar" som ger nya sex
+tärningar, målpoäng, tvåspelarkravet och frånkopplade spelare.
 
 ## Filer
 
