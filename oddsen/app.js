@@ -2,7 +2,7 @@
 // truth: it holds the game state, rolls every die and validates every action.
 // Phones send three things: their selection, "keep", and "bank".
 
-import qrcode from './vendor/qrcode.mjs';
+import qrcode from './vendor/qrcode.mjs?v=4';
 import {
   PHASE,
   TARGET_CHOICES,
@@ -26,13 +26,13 @@ import {
   skipTurn,
   startGame,
   winners,
-} from './game.js';
+} from './game.js?v=4';
 import {
   DICE_COUNT,
   bustProbability,
   describeSelection,
   formatPercent,
-} from './scoring.js';
+} from './scoring.js?v=4';
 
 // The same publishable jsflow app key as the other Precisit party games. It is
 // public by design; the jsflow app allows https://precisit.github.io and
@@ -313,7 +313,9 @@ function attachHostRoom() {
       if (outcome) hostPublish();
       return;
     }
-    if (kind === 'pass' && payload) {
+    // 'bank' is the pre-score-and-pass word for the same action: a cached
+    // phone from an older deploy still sends it, and must not be ignored.
+    if ((kind === 'pass' || kind === 'bank') && payload) {
       if (pass(host.state, { token: payload.token, peerId: from })) hostPublish();
     }
   });
