@@ -8,7 +8,7 @@ import {
   TARGET_CHOICES,
   activePlayer,
   addOrRejoinPlayer,
-  bank,
+  pass,
   cleanName,
   cleanToken,
   connectedPlayers,
@@ -313,8 +313,8 @@ function attachHostRoom() {
       if (outcome) hostPublish();
       return;
     }
-    if (kind === 'bank' && payload) {
-      if (bank(host.state, { token: payload.token, peerId: from })) hostPublish();
+    if (kind === 'pass' && payload) {
+      if (pass(host.state, { token: payload.token, peerId: from })) hostPublish();
     }
   });
 
@@ -429,8 +429,9 @@ function hostLobbyHtml() {
       <p class="label">Målpoäng</p>
       <div class="controls tight">${targetButtonsHtml()}</div>
       <p class="big-count">${connected} ${connected === 1 ? 'spelare' : 'spelare'} inne</p>
+      <p class="muted small">Farkle är ett tvåspelarspel — minst två spelare behövs för att börja.</p>
       <div class="controls">
-        <button class="btn btn-primary" type="button" data-act="start" ${connected ? '' : 'disabled'}>Slå första kastet</button>
+        <button class="btn btn-primary" type="button" data-act="start" ${connected >= 2 ? '' : 'disabled'}>Slå första kastet</button>
         <button class="btn btn-ghost" type="button" data-act="leave">Avsluta rummet</button>
       </div>
     </div>`;
@@ -748,7 +749,8 @@ function renderPlayer() {
     const keptTotal = turn.kept.length;
     const afterKeep = DICE_COUNT - keptTotal - selection.length;
     const canKeep = pickedPoints > 0;
-    const canBank = turn.turnPoints > 0;
+    const potWithPick = turn.turnPoints + pickedPoints;
+    const canPass = potWithPick > 0;
     const risk = afterKeep > 0 ? afterKeep : DICE_COUNT;
     stage.innerHTML = `
       <div class="panel play-panel">
@@ -764,11 +766,11 @@ function renderPlayer() {
           <button class="btn btn-primary" type="button" data-act="keep" ${canKeep ? '' : 'disabled'}>
             ${canKeep ? `Spara ${pickedPoints} p och slå igen` : 'Spara och slå igen'}
           </button>
-          <button class="btn" type="button" data-act="bank" ${canBank ? '' : 'disabled'}>
-            ${canBank ? `Stanna — säkra ${turn.turnPoints} p` : 'Stanna'}
+          <button class="btn" type="button" data-act="pass" ${canPass ? '' : 'disabled'}>
+            ${canPass ? `Stanna — säkra ${potWithPick} p` : 'Stanna'}
           </button>
         </div>
-        <p class="muted small">${canKeep ? bustLine(risk) : 'Slå först, eller stanna om du redan har poäng i potten.'}</p>
+        <p class="muted small">${canKeep ? bustLine(risk) : canPass ? 'Stanna räknar in valda tärningar — markera dem först om du vill ha deras poäng.' : 'Markera tärningarna du vill spara.'}</p>
         ${standingsHtml(table, { highlight: play.token })}
       </div>`;
     return;
@@ -840,7 +842,7 @@ function boot() {
     else if (act === 'restart') hostRestart();
     else if (act === 'leave') hostLeave();
     else if (act === 'keep') sendAction('keep');
-    else if (act === 'bank') sendAction('bank');
+    else if (act === 'pass') sendAction('pass');
   });
 
   window.__oddsen = { get host() { return host; }, get play() { return play; } };

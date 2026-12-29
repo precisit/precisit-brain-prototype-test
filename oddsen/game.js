@@ -169,7 +169,8 @@ function nextConnectedPlayer(state, fromIndex) {
 
 export function startGame(state, { rng = Math.random } = {}) {
   if (state.phase !== PHASE.LOBBY) return false;
-  if (!connectedPlayers(state).length) return false;
+  // Farkle is a two-player game: nobody plays alone.
+  if (connectedPlayers(state).length < 2) return false;
   state.log = [];
   state.winner = null;
   for (const player of state.players) player.score = 0;
@@ -291,12 +292,33 @@ export function keepSelection(state, { token, peerId, rng = Math.random }) {
 }
 
 /** Take the turn's points and end the turn. */
-export function bank(state, { token, peerId, rng = Math.random }) {
+/**
+ * KCD's "Score and pass": the chosen dice count, the pot is banked and the turn
+ * ends. Passing with no selection just banks what the turn already earned.
+ * Returns 'win', 'next' or false (nothing to bank).
+ */
+export function pass(state, { token, peerId, rng = Math.random }) {
   const player = isActive(state, token, peerId);
   if (!player) return false;
-  if (state.turn.turnPoints <= 0) return false;
+  const turn = state.turn;
 
-  const points = state.turn.turnPoints;
+  // The dice picked in this throw score even though the turn ends here.
+  const values = selectedValues(turn);
+  const bonus = selectionScore(values);
+  if (bonus > 0) {
+    turn.turnPoints += bonus;
+    pushLog(state, {
+      kind: 'keep',
+      token: player.token,
+      name: player.name,
+      text: `${player.name} sparar ${values.join(' ')} (+${bonus} p)`,
+      points: bonus,
+      dice: values,
+    });
+  }
+  if (turn.turnPoints <= 0) return false;
+
+  const points = turn.turnPoints;
   player.score += points;
   pushLog(state, { kind: 'bank', token: player.token, name: player.name, text: `${player.name} säkrar ${points} p (totalt ${player.score})`, points });
   state.turn = null;

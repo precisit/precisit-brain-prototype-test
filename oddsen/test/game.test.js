@@ -7,7 +7,7 @@ import {
   TARGET_CHOICES,
   activePlayer,
   addOrRejoinPlayer,
-  bank,
+  pass,
   cleanName,
   cleanToken,
   createGameState,
@@ -22,6 +22,7 @@ import {
   startGame,
   toggleSelection,
 } from '../game.js';
+import { selectionScore } from '../scoring.js';
 
 /** An rng that deals the given dice in order, then 1s forever. */
 function scripted(...rolls) {
@@ -71,7 +72,7 @@ test('players join, rejoin with the same token and the table has a ceiling', () 
 });
 
 test('the host picks the winning total in the lobby only', () => {
-  const state = lobbyWith(['Ada']);
+  const state = lobbyWith(['Ada', 'Grace']);
   assert.equal(state.target, 4000);
   assert.equal(setTarget(state, 2000), true);
   assert.equal(state.target, 2000);
@@ -122,7 +123,7 @@ test('keeping dice scores them, sets them aside and rolls the rest', () => {
 });
 
 test('a selection with a non-scoring die is refused', () => {
-  const state = lobbyWith(['Ada']);
+  const state = lobbyWith(['Ada', 'Grace']);
   startGame(state, { rng: scripted([1, 2, 3, 6, 4, 2]) });
   toggleSelection(state, { token: ADA, index: 1 }); // the 2, scores nothing
   assert.equal(keepSelection(state, { token: ADA, rng: scripted() }), false);
@@ -132,7 +133,7 @@ test('a selection with a non-scoring die is refused', () => {
 });
 
 test('using all six dice brings all six back, points stay in the pot', () => {
-  const state = lobbyWith(['Ada']);
+  const state = lobbyWith(['Ada', 'Grace']);
   startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [6, 6, 6, 2, 2, 2]) });
   for (let i = 0; i < 6; i += 1) toggleSelection(state, { token: ADA, index: i });
   const result = keepSelection(state, { token: ADA, rng: scripted([6, 6, 6, 2, 2, 2]) });
@@ -157,7 +158,7 @@ test('a bust wipes the pot and hands over the dice', () => {
   assert.ok(state.log.some((entry) => entry.kind === 'bust'));
 });
 
-test('banking adds the pot to the score and passes the turn', () => {
+test('passing banks the pot and gives the dice to the next player', () => {
   const state = lobbyWith(['Ada', 'Grace']);
   startGame(state, { rng: scripted([1, 1, 1, 2, 3, 4], [5, 5, 5, 2, 2, 2]) });
   toggleSelection(state, { token: ADA, index: 0 });
@@ -165,38 +166,38 @@ test('banking adds the pot to the score and passes the turn', () => {
   toggleSelection(state, { token: ADA, index: 2 });
   keepSelection(state, { token: ADA, rng: scripted([1, 5, 5]) });
   assert.equal(state.turn.turnPoints, 1000);
-  assert.equal(bank(state, { token: ADA, rng: scripted([5, 5, 5, 2, 2, 2]) }), 'next');
+  assert.equal(pass(state, { token: ADA, rng: scripted([5, 5, 5, 2, 2, 2]) }), 'next');
   assert.equal(findPlayer(state, ADA).score, 1000);
   assert.equal(activePlayer(state).token, GRACE);
 });
 
-test('banking refuses an empty pot', () => {
-  const state = lobbyWith(['Ada']);
+test('passing with an empty pot is refused', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
   startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) });
-  assert.equal(bank(state, { token: ADA }), false);
+  assert.equal(pass(state, { token: ADA }), false);
 });
 
-test('a bank below the target just passes the dice', () => {
+test('passing below the target just gives the next player the dice', () => {
   const state = lobbyWith(['Ada', 'Grace']);
   setTarget(state, 2000);
   startGame(state, { rng: scripted([2, 2, 2, 2, 2, 2], [1, 1, 1, 5, 5, 5]) });
   for (let i = 0; i < 6; i += 1) toggleSelection(state, { token: ADA, index: i });
   keepSelection(state, { token: ADA, rng: scripted([1, 5]) });
   assert.equal(state.turn.turnPoints, 1600, 'six twos = 8 × 200');
-  assert.equal(bank(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
   assert.equal(findPlayer(state, ADA).score, 1600);
   assert.equal(state.phase, PHASE.TURN);
   assert.equal(activePlayer(state).token, GRACE);
 });
 
-test('a bank past the target ends the game with a winner', () => {
+test('passing past the target ends the game with a winner', () => {
   const state = lobbyWith(['Ada', 'Grace']);
   setTarget(state, 2000);
   startGame(state, { rng: scripted([1, 1, 1, 1, 2, 2]) }); // four ones = 2000
   for (let i = 0; i < 4; i += 1) toggleSelection(state, { token: ADA, index: i });
   keepSelection(state, { token: ADA, rng: scripted([1, 5]) });
   assert.equal(state.turn.turnPoints, 2000);
-  assert.equal(bank(state, { token: ADA }), 'win');
+  assert.equal(pass(state, { token: ADA }), 'win');
   assert.equal(state.phase, PHASE.OVER);
   assert.equal(state.winner, ADA);
   assert.equal(activePlayer(state), null);
@@ -216,7 +217,7 @@ test('disconnected players are skipped', () => {
   markPeerDisconnected(state, 2); // Grace drops
   toggleSelection(state, { token: ADA, index: 0 });
   keepSelection(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5]) });
-  assert.equal(bank(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
   assert.equal(activePlayer(state).token, 'token-2-abcdefgh', 'Grace is offline, Linus rolls');
 });
 
@@ -228,7 +229,7 @@ test('the host can skip a stuck turn', () => {
 });
 
 test('the public state carries the table but no peer ids', () => {
-  const state = lobbyWith(['Ada']);
+  const state = lobbyWith(['Ada', 'Grace']);
   startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6]) });
   const view = publicState(state);
   assert.equal(view.phase, PHASE.TURN);
@@ -242,11 +243,64 @@ test('the log records the start, the keep, the roll and the bank', () => {
   startGame(state, { rng: scripted([1, 1, 1, 2, 3, 4], [1, 5, 5, 6, 6, 6]) });
   toggleSelection(state, { token: ADA, index: 0 });
   keepSelection(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
-  bank(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
+  pass(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
   const kinds = state.log.map((entry) => entry.kind);
   assert.ok(kinds.includes('start'));
   assert.ok(kinds.includes('keep'));
   assert.ok(kinds.includes('roll'));
   assert.ok(kinds.includes('bank'));
   assert.ok(state.log.length <= LOG_LIMIT);
+});
+
+test('score and pass: the dice picked in the last throw count when the turn ends', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [1, 1, 1, 5, 5, 5]) });
+  toggleSelection(state, { token: ADA, index: 0 }); // the 1
+  toggleSelection(state, { token: ADA, index: 1 }); // the 5
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(findPlayer(state, ADA).score, 150, 'the kept dice are banked with the pot');
+  assert.equal(activePlayer(state).token, GRACE, 'no extra throw was made');
+  assert.equal(state.turn.turnPoints, 0);
+});
+
+test('score and pass adds the selection to a pot that was already earned', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [1, 1, 1, 5, 5]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5]) }); // 150 in the pot, 4 dice left
+  assert.equal(state.turn.turnPoints, 150);
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  toggleSelection(state, { token: ADA, index: 2 }); // three 1s = 1000
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(findPlayer(state, ADA).score, 1150);
+  assert.equal(activePlayer(state).token, GRACE);
+});
+
+test('passing with an invalid selection banks only the pot', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [1, 2, 3, 4]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 2, 3, 4]) });
+  toggleSelection(state, { token: ADA, index: 0 }); // a 1
+  toggleSelection(state, { token: ADA, index: 1 }); // and a 2 -> not a combination
+  assert.equal(selectionScore([1, 2]), 0);
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(findPlayer(state, ADA).score, 150);
+});
+
+test('Farkle is a two-player game: one player cannot start', () => {
+  const state = lobbyWith(['Ada']);
+  assert.equal(startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) }), false);
+  assert.equal(state.phase, PHASE.LOBBY);
+  addOrRejoinPlayer(state, { token: GRACE, name: 'Grace', peerId: 2 });
+  assert.equal(startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [1, 1, 1, 5, 5, 5]) }), true);
+});
+
+test('a player who dropped does not count toward the two needed to start', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  markPeerDisconnected(state, 2);
+  assert.equal(startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) }), false);
 });
