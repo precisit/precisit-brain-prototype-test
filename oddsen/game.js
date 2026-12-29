@@ -1,21 +1,19 @@
-// Pure game rules for Oddsen. No DOM, no network — everything here is
-// deterministic given `now` and `rng`, so the tests can drive whole games.
+// Turn rules for Oddsen: Kingdom Come: Deliverance's dice game (Farkle).
+// Pure state machine — the host passes `rng`, the tests pass a scripted one.
 
-import { buildDeck, correctSide, eventById, exactProbability } from './events.js';
+import { DICE_COUNT, isBust, selectionScore } from './scoring.js';
 
 export const PHASE = {
   LOBBY: 'lobby',
-  QUESTION: 'question',
-  REVEAL: 'reveal',
+  TURN: 'turn',
   OVER: 'over',
 };
 
-export const ROUNDS = 10;
-export const QUESTION_MS = 12000;
-export const REVEAL_MS = 11000;
 export const MAX_PLAYERS = 16;
 export const PLAYER_COLORS = 8;
-export const SIDES = ['less', 'more'];
+export const TARGET_CHOICES = [2000, 4000, 6000];
+export const DEFAULT_TARGET = 4000;
+export const LOG_LIMIT = 40;
 
 export function cleanName(value) {
   const text = String(value ?? '')
@@ -34,12 +32,12 @@ export function cleanToken(value) {
 export function createGameState() {
   return {
     phase: PHASE.LOBBY,
-    round: 0,
-    roundsTotal: ROUNDS,
     players: [],
-    deck: [],
-    current: null,
-    history: [],
+    target: DEFAULT_TARGET,
+    turnIndex: 0,
+    turn: null,
+    log: [],
+    winner: null,
   };
 }
 
@@ -55,6 +53,11 @@ export function connectedPlayers(state) {
   return state.players.filter((player) => player.connected);
 }
 
+export function activePlayer(state) {
+  if (state.phase !== PHASE.TURN || !state.turn) return null;
+  return findPlayer(state, state.turn.token);
+}
+
 export function addOrRejoinPlayer(state, { token, name, peerId }) {
   const cleanT = cleanToken(token);
   if (!cleanT) return null;
@@ -67,16 +70,13 @@ export function addOrRejoinPlayer(state, { token, name, peerId }) {
     return { player: existing, rejoined: true };
   }
   if (state.players.length >= MAX_PLAYERS) return null;
-  const newName = cleanName(name) || 'Spelare';
   const player = {
     token: cleanT,
-    name: newName,
+    name: cleanName(name) || 'Spelare',
     color: state.players.length % PLAYER_COLORS,
     peerId,
     connected: true,
     score: 0,
-    answer: null,
-    lastRound: 0,
   };
   state.players.push(player);
   return { player, rejoined: false };
@@ -90,64 +90,11 @@ export function markPeerDisconnected(state, peerId) {
   return player;
 }
 
-/** Re-attach a returning peer to the player it had before (new peer id). */
-export function reconnectPeer(state, player, peerId) {
-  player.peerId = peerId;
-  player.connected = true;
-}
-
-function beginRound(state, now, eventId) {
-  const event = eventById(eventId);
-  for (const player of state.players) {
-    player.answer = null;
-    player.lastRound = 0;
-  }
-  state.current = {
-    round: state.round,
-    eventId: event.id,
-    dice: event.dice,
-    text: event.text,
-    endsAt: now + QUESTION_MS,
-    roll: null,
-    happened: null,
-    side: null,
-    hits: null,
-    total: null,
-  };
-  state.phase = PHASE.QUESTION;
-}
-
-export function startGame(state, { now, rng = Math.random, rounds = ROUNDS }) {
+export function setTarget(state, target) {
   if (state.phase !== PHASE.LOBBY) return false;
-  if (!state.players.length) return false;
-  state.roundsTotal = rounds;
-  state.deck = buildDeck(rounds, rng);
-  state.round = 0;
-  state.history = [];
-  state.round = 1;
-  beginRound(state, now, state.deck[0]);
+  if (!TARGET_CHOICES.includes(Number(target))) return false;
+  state.target = Number(target);
   return true;
-}
-
-export function submitAnswer(state, { token, peerId, side, now }) {
-  if (state.phase !== PHASE.QUESTION) return false;
-  if (!SIDES.includes(side)) return false;
-  const player = findPlayer(state, token) ?? playerByPeer(state, peerId);
-  if (!player || !player.connected) return false;
-  if (player.peerId !== null && peerId !== undefined && player.peerId !== peerId) return false;
-  if (player.answer) return false;
-  if (now >= state.current.endsAt) return false;
-  player.answer = side;
-  return true;
-}
-
-export function allAnswered(state) {
-  const players = connectedPlayers(state);
-  return players.length > 0 && players.every((player) => player.answer !== null);
-}
-
-export function unansweredCount(state) {
-  return connectedPlayers(state).filter((player) => player.answer === null).length;
 }
 
 export function rollDice(count, rng = Math.random) {
@@ -156,65 +103,222 @@ export function rollDice(count, rng = Math.random) {
   return values;
 }
 
-export function resolveRound(state, { now, roll }) {
-  if (state.phase !== PHASE.QUESTION) return false;
-  const event = eventById(state.current.eventId);
-  if (!event) return false;
-  const values = Array.isArray(roll) && roll.length === event.dice ? roll : rollDice(event.dice);
-  const happened = Boolean(event.test(values));
-  const side = correctSide(event);
-  const { hits, total } = exactProbability(event);
+function pushLog(state, entry) {
+  state.log.push(entry);
+  if (state.log.length > LOG_LIMIT) state.log.splice(0, state.log.length - LOG_LIMIT);
+}
 
-  for (const player of state.players) {
-    const correct = player.answer === side;
-    player.lastRound = correct ? 1 : 0;
-    player.score += player.lastRound;
+function nameOf(state, token) {
+  return findPlayer(state, token)?.name ?? '—';
+}
+
+/** Give the turn to the next connected player and roll their six dice. */
+export function passTurn(state, { rng = Math.random, reason = 'bank' } = {}) {
+  if (state.phase !== PHASE.TURN) return false;
+  const players = state.players;
+  if (!players.length) return false;
+
+  for (let step = 1; step <= players.length; step += 1) {
+    const index = (state.turnIndex + step) % players.length;
+    const player = players[index];
+    if (!player.connected) continue;
+    state.turnIndex = index;
+    return beginTurn(state, player, { rng, reason });
   }
+  return false;
+}
 
-  state.current = {
-    ...state.current,
-    roll: values,
-    happened,
-    side,
-    hits,
-    total,
-    endsAt: now + REVEAL_MS,
+function beginTurn(state, player, { rng, reason }) {
+  let roll = rollDice(DICE_COUNT, rng);
+  let guard = 0;
+  while (guard++ < state.players.length * 4 && isBust(roll)) {
+    pushLog(state, { kind: 'bust', token: player.token, name: player.name, text: `${player.name} kraschade direkt med ${roll.join(' ')}`, dice: roll });
+    const next = state.players.findIndex((item) => item.token === player.token);
+    const following = nextConnectedPlayer(state, next);
+    if (!following) break;
+    state.turnIndex = state.players.indexOf(following);
+    player = following;
+    roll = rollDice(DICE_COUNT, rng);
+  }
+  state.turn = {
+    token: player.token,
+    roll,
+    kept: [],
+    turnPoints: 0,
+    selection: [],
   };
-  state.phase = PHASE.REVEAL;
-  state.history.push({
-    round: state.current.round,
-    eventId: event.id,
-    text: event.text,
-    dice: event.dice,
-    roll: values,
-    happened,
-    side,
-    hits,
-    total,
+  state.phase = PHASE.TURN;
+  pushLog(state, {
+    kind: reason === 'bust' ? 'new-turn' : reason === 'start' ? 'start' : 'turn',
+    token: player.token,
+    name: player.name,
+    text: `${player.name} slår${reason === 'start' ? ' igång' : ' vidare'} och får ${roll.join(' ')}`,
+    dice: roll,
   });
   return true;
 }
 
-export function nextRound(state, { now }) {
-  if (state.phase !== PHASE.REVEAL && state.phase !== PHASE.QUESTION) return false;
-  if (state.round >= state.roundsTotal) {
-    state.phase = PHASE.OVER;
-    state.current = null;
-    return true;
+function nextConnectedPlayer(state, fromIndex) {
+  const players = state.players;
+  for (let step = 1; step <= players.length; step += 1) {
+    const player = players[(fromIndex + step) % players.length];
+    if (player.connected) return player;
   }
-  state.round += 1;
-  const nextId = state.deck[state.round - 1];
-  beginRound(state, now, nextId);
+  return null;
+}
+
+export function startGame(state, { rng = Math.random } = {}) {
+  if (state.phase !== PHASE.LOBBY) return false;
+  if (!connectedPlayers(state).length) return false;
+  state.log = [];
+  state.winner = null;
+  for (const player of state.players) player.score = 0;
+  const firstIndex = state.players.findIndex((player) => player.connected);
+  if (firstIndex < 0) return false;
+  state.turnIndex = firstIndex;
+  state.phase = PHASE.TURN;
+  return beginTurn(state, state.players[firstIndex], { rng, reason: 'start' });
+}
+
+function isActive(state, token, peerId) {
+  if (state.phase !== PHASE.TURN || !state.turn) return null;
+  const player = findPlayer(state, token) ?? playerByPeer(state, peerId);
+  if (!player || player.token !== state.turn.token) return null;
+  return player;
+}
+
+export function toggleSelection(state, { token, peerId, index }) {
+  if (!isActive(state, token, peerId)) return false;
+  const turn = state.turn;
+  if (!Number.isInteger(index) || index < 0 || index >= turn.roll.length) return false;
+  const at = turn.selection.indexOf(index);
+  if (at >= 0) turn.selection.splice(at, 1);
+  else turn.selection.push(index);
+  turn.selection.sort((a, b) => a - b);
   return true;
 }
 
-/** What the host clock does when a deadline passes: 'resolve', 'advance' or null. */
-export function tick(state, now) {
-  if (!state.current) return null;
-  if (now < state.current.endsAt) return null;
-  if (state.phase === PHASE.QUESTION) return 'resolve';
-  if (state.phase === PHASE.REVEAL) return 'advance';
-  return null;
+/** Replace the whole selection (the phone sends the dice it has tapped). */
+export function setSelection(state, { token, peerId, indices }) {
+  if (!isActive(state, token, peerId)) return false;
+  if (!Array.isArray(indices)) return false;
+  const turn = state.turn;
+  const clean = [...new Set(indices)]
+    .filter((index) => Number.isInteger(index) && index >= 0 && index < turn.roll.length)
+    .sort((a, b) => a - b);
+  if (clean.join(',') === turn.selection.join(',')) return true;
+  turn.selection = clean;
+  return true;
+}
+
+export function clearSelection(state, { token, peerId }) {
+  if (!isActive(state, token, peerId)) return false;
+  state.turn.selection = [];
+  return true;
+}
+
+export function selectedValues(turn) {
+  return turn.selection.map((index) => turn.roll[index]);
+}
+
+export function selectionPoints(turn) {
+  return selectionScore(selectedValues(turn));
+}
+
+/**
+ * Bank the chosen dice and roll again. Returns:
+ * 'rolled' — same player keeps throwing, 'hot' — all six dice were used, they
+ * all come back, 'bust' — the new roll has no scoring dice, turn is over,
+ * 'over' — the player banked past the target (only via bank()), false — not allowed.
+ */
+export function keepSelection(state, { token, peerId, rng = Math.random }) {
+  const player = isActive(state, token, peerId);
+  if (!player) return false;
+  const turn = state.turn;
+  if (!turn.selection.length) return false;
+  const values = selectedValues(turn);
+  const points = selectionScore(values);
+  if (!points) return false;
+
+  turn.turnPoints += points;
+  turn.kept.push(...values);
+  turn.roll = turn.roll.filter((_, index) => !turn.selection.includes(index));
+  turn.selection = [];
+  pushLog(state, {
+    kind: 'keep',
+    token: player.token,
+    name: player.name,
+    text: `${player.name} sparar ${values.join(' ')} (+${points} p)`,
+    points,
+    dice: values,
+  });
+
+  let hot = false;
+  if (turn.kept.length >= DICE_COUNT) {
+    hot = true;
+    turn.kept = [];
+    turn.roll = rollDice(DICE_COUNT, rng);
+    pushLog(state, { kind: 'hot', token: player.token, name: player.name, text: `${player.name} använde alla sex tärningar — alla slås om!`, dice: turn.roll });
+  } else {
+    turn.roll = rollDice(DICE_COUNT - turn.kept.length, rng);
+  }
+
+  if (isBust(turn.roll)) {
+    pushLog(state, {
+      kind: 'bust',
+      token: player.token,
+      name: player.name,
+      text: `${player.name} kraschade med ${turn.roll.join(' ')} och förlorade ${turn.turnPoints} p`,
+      points: turn.turnPoints,
+      dice: turn.roll,
+    });
+    const lost = turn.turnPoints;
+    state.turn = null;
+    if (!passTurn(state, { rng, reason: 'bust' })) {
+      state.phase = PHASE.OVER;
+    }
+    return { result: 'bust', lost };
+  }
+
+  pushLog(state, {
+    kind: 'roll',
+    token: player.token,
+    name: player.name,
+    text: `${turn.roll.length} ${turn.roll.length === 1 ? 'tärning' : 'tärningar'} kvar: ${turn.roll.join(' ')}`,
+    dice: turn.roll,
+  });
+  return { result: hot ? 'hot' : 'rolled' };
+}
+
+/** Take the turn's points and end the turn. */
+export function bank(state, { token, peerId, rng = Math.random }) {
+  const player = isActive(state, token, peerId);
+  if (!player) return false;
+  if (state.turn.turnPoints <= 0) return false;
+
+  const points = state.turn.turnPoints;
+  player.score += points;
+  pushLog(state, { kind: 'bank', token: player.token, name: player.name, text: `${player.name} säkrar ${points} p (totalt ${player.score})`, points });
+  state.turn = null;
+
+  if (player.score >= state.target) {
+    state.phase = PHASE.OVER;
+    state.winner = player.token;
+    pushLog(state, { kind: 'win', token: player.token, name: player.name, text: `${player.name} vinner med ${player.score} p` });
+    return 'win';
+  }
+  return passTurn(state, { rng, reason: 'bank' }) ? 'next' : false;
+}
+
+/** Host rescue: give the turn to someone else without scoring. */
+export function skipTurn(state, { rng = Math.random } = {}) {
+  if (state.phase !== PHASE.TURN) return false;
+  const current = state.turn?.token;
+  if (current) {
+    pushLog(state, { kind: 'skip', token: current, name: nameOf(state, current), text: `Turen hoppades över` });
+  }
+  state.turn = null;
+  return passTurn(state, { rng, reason: 'bank' });
 }
 
 export function ranking(state) {
@@ -228,33 +332,35 @@ export function ranking(state) {
 }
 
 export function winners(state) {
-  const table = ranking(state);
-  if (!table.length) return [];
-  const best = table[0].score;
-  return table.filter((player) => player.score === best);
+  if (!state.players.length) return [];
+  const best = Math.max(...state.players.map((player) => player.score));
+  return state.players.filter((player) => player.score === best);
 }
 
-/** The state that leaves the host: no peer ids, and answers only after the reveal. */
-export function publicState(state, now = Date.now()) {
-  const revealed = state.phase === PHASE.REVEAL || state.phase === PHASE.OVER;
-  const remainingMs = state.current ? Math.max(0, state.current.endsAt - now) : 0;
+/** What leaves the host: no peer ids, nothing else secret. */
+export function publicState(state) {
   return {
     phase: state.phase,
-    round: state.round,
-    roundsTotal: state.roundsTotal,
-    remainingMs,
+    target: state.target,
+    turnIndex: state.turnIndex,
+    winner: state.winner,
     players: state.players.map((player) => ({
       token: player.token,
       name: player.name,
       color: player.color,
       score: player.score,
       connected: player.connected,
-      answered: player.answer !== null,
-      answer: revealed ? player.answer : null,
-      lastRound: revealed ? player.lastRound : 0,
     })),
-    current: state.current,
-    history: state.history,
+    turn: state.turn
+      ? {
+          token: state.turn.token,
+          roll: [...state.turn.roll],
+          kept: [...state.turn.kept],
+          turnPoints: state.turn.turnPoints,
+          selection: [...state.turn.selection],
+        }
+      : null,
+    log: state.log.slice(-12),
   };
 }
 

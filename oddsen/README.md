@@ -1,42 +1,54 @@
 # Oddsen
 
-Ett tärnings- och sannolikhetsspel för telefoner och en stor skärm. Värden
-öppnar spelet på en dator, alla andra skannar QR-koden med telefonen. Varje
-runda ställer en fråga om tärningar — och ni gissar om händelsen sker **mer
-eller mindre än hälften** av gångerna. Sedan slår vi tärningarna och visar den
-exakta sannolikheten.
+Tärningsspelet från **Kingdom Come: Deliverance** (Farkle) för telefoner och en
+stor skärm. Värden öppnar bordet på en dator, alla andra skannar QR-koden med
+telefonen. Den vars tur det är plockar ihop kombinationer på sin telefon och
+väljer själv: säkra potten, eller slå igen och riskera allt.
 
 **Spela:** https://precisit.github.io/precisit-brain-prototype-test/oddsen/
 
-## Så spelar ni
+## Regler (samma poängtabell som i spelet)
 
-1. Öppna spelet på en stor skärm och tryck **Starta spel på stor skärm**.
-2. Alla andra skannar QR-koden (eller skriver rumskoden) och väljer ett namn.
-3. Värden trycker **Starta spelet**. Tio ronder.
-4. Varje ronda: frågan visas i 12 sekunder. Tryck **Mindre än hälften** eller
-   **Mer än hälften** på telefonen — svaret låses direkt. När alla har svarat
-   (eller tiden tar slut) slår värden tärningarna.
-5. Rätt gissning ger 1 poäng. Efter 11 sekunder går spelet vidare automatiskt,
-   eller så trycker värden **Nästa runda**.
-6. Flest poäng efter tio ronder vinner. Delad seger är möjlig.
+Sex tärningar slås. Efter varje kast måste du spara minst en poänggivande
+tärning eller kombination, och sedan väljer du:
 
-Efter varje runda står det hur många av alla utfall som ger händelsen, till
-exempel `671 av 1296 utfall = 51,8 % → mer än hälften` — det är hela poängen
-med spelet: en händelse kan vara *mer* än hälften även när den känns osannolik.
+- **Stanna** — potten för turen läggs till din total och turen går vidare.
+- **Slå igen** — de sparade tärningarna läggs åt sidan och du slår om resten.
+  Slår du en **krasch** (inga poänggivande tärningar) förlorar du hela potten
+  för turen. Använder du alla sex tärningarna får du slå om alla sex — men det
+  är fortfarande samma tur, så en krasch kostar hela potten.
+
+| Kombination | Poäng |
+|---|---|
+| En etta | 100 |
+| En femma | 50 |
+| Tre ettor / tvåor / treor / fyror / femmor / sexor | 1000 / 200 / 300 / 400 / 500 / 600 |
+| Fyra lika (2× trefalden), fem lika (4×), sex lika (8×) | t.ex. sex tvåor = 1600 |
+| Stege 1–5 / 2–6 | 500 / 750 |
+| Hel stege 1–6 | 1500 |
+
+Först till målpoängen (2000, 4000 eller 6000 — värden väljer) vinner.
+
+## Sannolikhetsdelen
+
+Varje kast visar **kraschrisken** för antalet tärningar som återstår, uträknad
+genom att räkna upp alla `6^n` utfall:
+
+| Tärningar | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Kraschrisk | 66,7 % | 44,4 % | 27,8 % | 15,7 % | 7,7 % | 3,1 % |
+
+Det är spelets egentliga beslut: potten växer men risken stiger snabbare när
+få tärningar är kvar. Siffrorna räknas fram i `scoring.js` (inget är skrivet för
+hand) och står på både storskärmen och telefonen.
 
 ## Så fungerar det
 
 Ingen spelserver. Webbläsarna går med i ett [jsflow](https://jsflow.com)-rum
 och pratar direkt med varandra över WebRTC. En webbläsare är värden: den håller
-speltillståndet, slår tärningarna och är ensam sanningskälla för poängen.
-Telefonerna skickar bara sitt svar. Sidan är vanlig HTML, CSS och JavaScript
-utan byggsteg.
-
-Sannolikheterna räknas fram genom brute-force-uppräkning av alla `6^n` utfall
-när sidan laddas (`events.js`) — inga handskrivna siffror. Frågor som landar
-exakt på 50 % (till exempel *två tärningar: summan är udda*) eller är nästan
-säkra (under 10 % / över 90 %) filtreras bort automatiskt, och leken blandar
-sidorna så att varannan fråga är "mer" och varannan "mindre".
+tillståndet, slår alla tärningar och rättar varje handling. Telefonerna skickar
+bara tre saker: sitt val, "spara" och "stanna". Sidan är vanlig HTML, CSS och
+JavaScript utan byggsteg.
 
 Den publika jsflow-nyckeln i `app.js` är samma som Heads Up använder och är
 publik av design; jsflow-appen tillåter `https://precisit.github.io`,
@@ -64,18 +76,20 @@ Node 22 eller nyare, inget att installera:
 node --test test/
 ```
 
-Testerna täcker de rena delarna: exakta sannolikheter mot kända värden
-(21/36, 91/216, 671/1296 …), kortleksbygget, hela rundflödet med poängsättning,
-att svaret är hemligt fram till avslöjandet, och att värdspelets klocka driver
-ronder till slutresultat.
+29 tester täcker poängtabellen mot KCD:s värden (en etta 100, tre sexor 600,
+fyra ettor 2000, sex tvåor 1600, stegar 500/750/1500 …), att en tärning som
+inte ingår i en kombination gör valet ogiltigt, kraschsannolikheterna, samt
+hela turflödet: spara → slå igen, krasch som nollställer potten, "alla sex
+tärningar" som ger nya sex tärningar, säkring, målpoäng och frånkopplade
+spelare.
 
 ## Filer
 
 | Fil | Vad det är |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | Skärmarna, värden, telefonen och all nätverkstrafik |
-| `game.js` | Rena spelregler: faser, svar, poäng, ranking |
-| `events.js` | Frågebanken och den exakta sannolikhetsuppräkningen |
+| `index.html`, `styles.css`, `app.js` | Skärmarna, bordet, telefonen och all nätverkstrafik |
+| `game.js` | Rena turregler: spara, slå igen, krascha, säkra, vinna |
+| `scoring.js` | Poängtabellen, validering av kombinationer och kraschrisken |
 | `vendor/qrcode.mjs` | QR-kodaren (MIT, Kazuhiko Arase) |
 | `test/` | Node-tester för de rena delarna |
 
@@ -83,14 +97,13 @@ ronder till slutresultat.
 
 Inga konton, inga annonser, ingen analys. Namn och en slumpad spelartoken
 sparas i webbläsarens local storage; värden sparar speltillståndet så att en
-omladdning inte tappar poängen. Meddelandena går webbläsare emellan via
-jsflow; signaleringstjänsten ser anslutningar och metadata men inte
-spelmeddelandena. Precis som med alla direkta WebRTC-anslutningar kan deltagare
-se varandras IP-adresser. Den statiska sidan serveras av GitHub Pages.
+omladdning inte tappar spelet. Meddelandena går webbläsare emellan via jsflow;
+signaleringstjänsten ser anslutningar och metadata men inte spelmeddelandena.
+Precis som med alla direkta WebRTC-anslutningar kan deltagare se varandras
+IP-adresser. Den statiska sidan serveras av GitHub Pages.
 
-Det här är ett sällskapsspel: en nyfiken spelare kan så klart räkna ut svaret
-själv eller läsa koden. Appen skickar aldrig svaret till telefonen före
-avslöjandet, men det är inget tävlingssystem.
+Reglerna och poängtabellen är från Kingdom Come: Deliverance (Warhorse
+Studios); det här är en inofficiell flerpersonsversion för Precisit.
 
 ## Licens
 

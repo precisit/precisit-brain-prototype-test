@@ -1,32 +1,38 @@
 // Oddsen — UI and jsflow networking. The host screen is the single source of
-// truth: it owns the game state, rolls the dice and broadcasts the result.
-// Phones send one thing: their answer.
+// truth: it holds the game state, rolls every die and validates every action.
+// Phones send three things: their selection, "keep", and "bank".
 
 import qrcode from './vendor/qrcode.mjs';
 import {
   PHASE,
-  QUESTION_MS,
-  REVEAL_MS,
+  TARGET_CHOICES,
+  activePlayer,
   addOrRejoinPlayer,
-  allAnswered,
+  bank,
   cleanName,
   cleanToken,
   connectedPlayers,
   createGameState,
   findPlayer,
+  keepSelection,
   markPeerDisconnected,
-  nextRound,
   publicState,
   ranking,
-  resolveRound,
-  rollDice,
   sanitizeIncomingState,
+  selectionPoints,
+  selectedValues,
+  setSelection,
+  setTarget,
+  skipTurn,
   startGame,
-  submitAnswer,
-  tick,
-  unansweredCount,
   winners,
 } from './game.js';
+import {
+  DICE_COUNT,
+  bustProbability,
+  describeSelection,
+  formatPercent,
+} from './scoring.js';
 
 // The same publishable jsflow app key as the other Precisit party games. It is
 // public by design; the jsflow app allows https://precisit.github.io and
@@ -38,7 +44,6 @@ const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HOST_SAVE_PREFIX = 'oddsen:host:';
 const TOKEN_PREFIX = 'oddsen:token:';
 const NAME_KEY = 'oddsen:name';
-const DICE_FLICKER_MS = 1200;
 const PIPS = {
   1: [4],
   2: [0, 8],
@@ -91,15 +96,6 @@ function safeSend(room, id, text) {
   }
 }
 
-function safeBroadcast(room, text) {
-  if (!room) return;
-  try {
-    room.broadcast(text);
-  } catch (error) {
-    console.warn('broadcast failed', error);
-  }
-}
-
 function storageGet(key) {
   try {
     return localStorage.getItem(key);
@@ -122,19 +118,6 @@ function randomCode() {
   return [...bytes].map((byte) => ROOM_ALPHABET[byte % ROOM_ALPHABET.length]).join('');
 }
 
-function formatPercent(hits, total) {
-  const percent = (100 * hits) / total;
-  return `${percent.toFixed(1).replace('.', ',')} %`;
-}
-
-function plural(n, one, many) {
-  return n === 1 ? one : many;
-}
-
-function ordinal(place) {
-  return `${place}:a`;
-}
-
 function makeQrSvg(text) {
   const qr = qrcode(0, 'M');
   qr.addData(text);
@@ -151,39 +134,17 @@ function dieFaces(value) {
   return cells;
 }
 
-function diceHtml(values, extra = '') {
+function diceHtml(values, { selected = [], kept = [], tappable = false } = {}) {
   return values
-    .map((value) => `<span class="die ${extra}" data-value="${value}">${dieFaces(value)}</span>`)
+    .map((value, index) => {
+      const classes = ['die', kept.length ? 'small' : '', selected.includes(index) ? 'picked' : '', tappable ? 'tappable' : '']
+        .filter(Boolean)
+        .join(' ');
+      const tag = tappable ? 'button' : 'span';
+      const attrs = tappable ? ` type="button" data-die="${index}" aria-pressed="${selected.includes(index)}"` : '';
+      return `<${tag} class="${classes}" data-value="${value}"${attrs}>${dieFaces(value)}</${tag}>`;
+    })
     .join('');
-}
-
-function diceRowHtml(count, extra = '') {
-  return Array.from({ length: count }, () => `<span class="die ${extra}" data-value="?">${dieFaces(0)}</span>`).join('');
-}
-
-function setDieFace(el, value) {
-  if (el.dataset.value === String(value)) return;
-  el.dataset.value = String(value);
-  el.innerHTML = dieFaces(value);
-}
-
-function flickerDice(root, values) {
-  const dice = $$('.die', root);
-  if (!dice.length) return;
-  const started = performance.now();
-  for (const die of dice) die.classList.add('rolling');
-  const timer = setInterval(() => {
-    if (performance.now() - started > DICE_FLICKER_MS) {
-      clearInterval(timer);
-      dice.forEach((die, index) => {
-        setDieFace(die, values[index] ?? 1);
-        die.classList.remove('rolling');
-        die.classList.add('settled');
-      });
-      return;
-    }
-    for (const die of dice) setDieFace(die, 1 + Math.floor(Math.random() * 6));
-  }, 70);
 }
 
 /* -------------------------------------------------------------- networking */
@@ -215,7 +176,7 @@ function joinErrorMessage(error) {
     case 'rate':
       return 'Många försöker ansluta samtidigt. Vänta en liten stund.';
     case 'unknown_app':
-      return 'Spelttjänsten känner inte igen appen. Öppna spelet från den publicerade länken.';
+      return 'Speltjänsten känner inte igen appen. Öppna spelet från den publicerade länken.';
     case 'origin':
       return 'Den här adressen får inte använda speltjänsten. Öppna den publicerade länken.';
     case 'unsupported_browser':
@@ -247,12 +208,10 @@ function loadHostState(roomCode) {
   if (!raw) return null;
   const parsed = parseJson(raw);
   if (!parsed || !Number.isFinite(parsed.savedAt)) return null;
-  if (Date.now() - parsed.savedAt > 8 * 60 * 60 * 1000) return null;
+  if (Date.now() - parsed.savedAt > 12 * 60 * 60 * 1000) return null;
   const state = parsed.state;
   if (!sanitizeIncomingState(state)) return null;
-  state.players = Array.isArray(state.players) ? state.players : [];
-  state.deck = Array.isArray(state.deck) ? state.deck : [];
-  state.history = Array.isArray(state.history) ? state.history : [];
+  state.log = Array.isArray(state.log) ? state.log : [];
   return state;
 }
 
@@ -276,18 +235,10 @@ async function startHost() {
     room: null,
     link: `${location.origin}${location.pathname}?play=${code}`,
     qr: '',
-    lastClock: 0,
-    animatedRound: 0,
-    loop: 0,
   };
   for (const player of host.state.players) {
     player.connected = false;
     player.peerId = null;
-  }
-  // A reload in the middle of a round must not leave the round hanging.
-  if (host.state.current) {
-    const grace = host.state.phase === PHASE.QUESTION ? QUESTION_MS : REVEAL_MS;
-    host.state.current.endsAt = Date.now() + grace;
   }
   host.qr = makeQrSvg(host.link);
   showScreen('host');
@@ -301,7 +252,6 @@ async function startHost() {
     });
     attachHostRoom();
     hostStatus(host.room.peers().length ? 'live' : 'waiting', host.room.peers().length ? 'Live' : 'Väntar på spelare');
-    host.loop = setInterval(hostLoop, 200);
     renderHost();
   } catch (error) {
     console.error('host join failed', error);
@@ -341,14 +291,11 @@ function attachHostRoom() {
 
   host.room.on('message', (from, data) => {
     const [kind, rest] = splitMessage(data);
+    const payload = parseJson(rest);
+
     if (kind === 'join') {
-      const payload = parseJson(rest);
       if (!payload) return;
-      const result = addOrRejoinPlayer(host.state, {
-        token: payload.token,
-        name: payload.name,
-        peerId: from,
-      });
+      const result = addOrRejoinPlayer(host.state, { token: payload.token, name: payload.name, peerId: from });
       if (!result) {
         safeSend(host.room, from, 'full');
         return;
@@ -357,21 +304,17 @@ function attachHostRoom() {
       hostPublish();
       return;
     }
-    if (kind === 'answer') {
-      const payload = parseJson(rest);
-      if (!payload) return;
-      const now = Date.now();
-      const accepted = submitAnswer(host.state, {
-        token: payload.token,
-        peerId: from,
-        side: payload.side,
-        now,
-      });
-      if (!accepted) return;
-      if (allAnswered(host.state)) {
-        resolveRound(host.state, { now, roll: rollDice(host.state.current.dice) });
-      }
-      hostPublish();
+    if (kind === 'sel' && payload) {
+      if (setSelection(host.state, { token: payload.token, peerId: from, indices: payload.indices })) hostPublish();
+      return;
+    }
+    if (kind === 'keep' && payload) {
+      const outcome = keepSelection(host.state, { token: payload.token, peerId: from });
+      if (outcome) hostPublish();
+      return;
+    }
+    if (kind === 'bank' && payload) {
+      if (bank(host.state, { token: payload.token, peerId: from })) hostPublish();
     }
   });
 
@@ -384,50 +327,28 @@ function attachHostRoom() {
 function hostSendGreeting(id) {
   if (!id) return;
   safeSend(host.room, id, 'host');
-  safeSend(host.room, id, `state:${JSON.stringify(publicState(host.state, Date.now()))}`);
+  safeSend(host.room, id, `state:${JSON.stringify(publicState(host.state))}`);
 }
 
 function hostPublish() {
   saveHostState();
-  const payload = `state:${JSON.stringify(publicState(host.state, Date.now()))}`;
+  const payload = `state:${JSON.stringify(publicState(host.state))}`;
   if (host.room) {
     for (const id of host.room.peers()) safeSend(host.room, id, payload);
   }
   renderHost();
 }
 
-function hostLoop() {
-  if (!host?.state) return;
-  const now = Date.now();
-  const action = tick(host.state, now);
-  if (action === 'resolve') {
-    resolveRound(host.state, { now, roll: rollDice(host.state.current.dice) });
-    hostPublish();
-  } else if (action === 'advance') {
-    nextRound(host.state, { now });
-    hostPublish();
-  }
-  if (host.state.current && now - host.lastClock > 400) {
-    host.lastClock = now;
-    safeBroadcast(host.room, `clock:${JSON.stringify({ ms: Math.max(0, host.state.current.endsAt - now) })}`);
-  }
-  paintTimer();
-}
-
 function hostStart() {
-  if (!startGame(host.state, { now: Date.now() })) return;
-  host.animatedRound = 0;
-  hostPublish();
+  if (startGame(host.state)) hostPublish();
 }
 
-function hostRevealNow() {
-  if (host.state.phase !== PHASE.QUESTION) return;
-  resolveRound(host.state, { now: Date.now(), roll: rollDice(host.state.current.dice) });
-  hostPublish();
+function hostSetTarget(target) {
+  if (setTarget(host.state, target)) hostPublish();
 }
 
-function hostNext() {
-  if (nextRound(host.state, { now: Date.now() })) hostPublish();
+function hostSkip() {
+  if (skipTurn(host.state)) hostPublish();
 }
 
 function hostRestart() {
@@ -438,29 +359,24 @@ function hostRestart() {
     peerId: player.peerId,
     connected: player.connected,
     score: 0,
-    answer: null,
-    lastRound: 0,
   }));
   const fresh = createGameState();
   fresh.players = keep;
+  fresh.target = host.state.target;
   host.state = fresh;
-  host.animatedRound = 0;
   hostPublish();
 }
 
 function hostLeave() {
-  // Restart the room with a new code so a stale QR does not send old phones here.
   if (host?.room) host.room.leave();
-  clearInterval(host?.loop);
   storageSet(HOST_SAVE_PREFIX + host.roomCode, '');
   location.href = location.pathname;
 }
 
 /* ------------------------------------------------------------- host views */
 
-function playerChipHtml(player) {
-  const cls = player.connected ? '' : ' off';
-  return `<li class="player-chip${cls}">
+function playerChipHtml(player, { active = false } = {}) {
+  return `<li class="player-chip${player.connected ? '' : ' off'}${active ? ' active' : ''}">
     <span class="dot c${player.color}"></span>
     <span class="pname">${esc(player.name)}</span>
     <b class="pscore">${player.score}</b>
@@ -468,18 +384,28 @@ function playerChipHtml(player) {
 }
 
 function renderHostSide() {
-  const list = $('#host-players');
   const code = $('#host-code');
   const url = $('#host-url');
   if (code) code.textContent = host.roomCode;
   if (url) url.textContent = host.link;
   const qrBox = $('#host-qr');
   if (qrBox && host.qr && !qrBox.firstChild) qrBox.innerHTML = host.qr;
+  const list = $('#host-players');
   if (!list) return;
-  const players = host.state.players;
-  list.innerHTML = players.length
-    ? players.map(playerChipHtml).join('')
+  const active = activePlayer(host.state)?.token ?? null;
+  list.innerHTML = host.state.players.length
+    ? host.state.players
+        .map((player) => playerChipHtml(player, { active: player.token === active }))
+        .join('')
     : '<li class="empty">Ingen har gått med än. Låt dem skanna QR-koden.</li>';
+}
+
+function targetButtonsHtml() {
+  const current = host.state.target;
+  return TARGET_CHOICES.map(
+    (target) =>
+      `<button class="btn${target === current ? ' btn-primary' : ''}" type="button" data-target="${target}">${target} p</button>`,
+  ).join('');
 }
 
 function renderHost() {
@@ -489,19 +415,8 @@ function renderHost() {
   if (!main) return;
   const phase = host.state.phase;
   if (phase === PHASE.LOBBY) main.innerHTML = hostLobbyHtml();
-  else if (phase === PHASE.QUESTION) main.innerHTML = hostQuestionHtml();
-  else if (phase === PHASE.REVEAL) main.innerHTML = hostRevealHtml();
+  else if (phase === PHASE.TURN) main.innerHTML = hostTurnHtml();
   else main.innerHTML = hostOverHtml();
-
-  if (phase === PHASE.REVEAL && host.state.current) {
-    const round = host.state.current.round;
-    if (host.animatedRound !== round) {
-      host.animatedRound = round;
-      const row = $('#host-dice', main);
-      if (row) flickerDice(row, host.state.current.roll);
-    }
-  }
-  paintTimer();
 }
 
 function hostLobbyHtml() {
@@ -510,85 +425,68 @@ function hostLobbyHtml() {
     <div class="panel lobby-panel">
       <p class="eyebrow">Rum ${esc(host.roomCode)}</p>
       <h2>Väntar på spelare</h2>
-      <p class="muted">Alla skannar QR-koden och skriver sitt namn. Spelet blir tio ronder: varje runda gissar ni om händelsen sker mer eller mindre än hälften av gångerna, och sedan slår vi tärningarna.</p>
-      <p class="big-count">${connected} ${plural(connected, 'spelare', 'spelare')} inne</p>
+      <p class="muted">Riktigt bordsspel enligt Kingdom Come: Deliverance: sex tärningar, turas om, samla poäng — eller fortsätt slå och riskera allt. Den som först når målet vinner.</p>
+      <p class="label">Målpoäng</p>
+      <div class="controls tight">${targetButtonsHtml()}</div>
+      <p class="big-count">${connected} ${connected === 1 ? 'spelare' : 'spelare'} inne</p>
       <div class="controls">
-        <button class="btn btn-primary" type="button" data-act="start" ${connected ? '' : 'disabled'}>Starta spelet</button>
+        <button class="btn btn-primary" type="button" data-act="start" ${connected ? '' : 'disabled'}>Slå första kastet</button>
         <button class="btn btn-ghost" type="button" data-act="leave">Avsluta rummet</button>
       </div>
     </div>`;
 }
 
-function hostQuestionHtml() {
-  const current = host.state.current;
-  const waiting = unansweredCount(host.state);
-  const total = connectedPlayers(host.state).length;
-  return `
-    <div class="panel question-panel">
-      <div class="round-row">
-        <span class="pill">Rond ${current.round} / ${host.state.roundsTotal}</span>
-        <span class="timer-text"><b data-countdown>0</b> s</span>
-      </div>
-      <div class="timebar"><span class="timebar-fill" data-bar></span></div>
-      <h2 class="question">${esc(current.text)}</h2>
-      <p class="ask">Vad tror ni — händer det <em>mer</em> eller <em>mindre</em> än hälften av gångerna?</p>
-      <div class="dice-row inactive">${diceRowHtml(current.dice)}</div>
-      <p class="muted">${waiting === 0 ? 'Alla har svarat.' : `${total - waiting} av ${total} har svarat`}</p>
-      <div class="controls">
-        <button class="btn btn-primary" type="button" data-act="reveal">Visa svaret nu</button>
-      </div>
-    </div>`;
+function diceRowHtml(values, options = {}) {
+  return `<div class="dice-row${values.length > 4 ? ' wrap' : ''}">${diceHtml(values, options)}</div>`;
 }
 
-function revealStamp(happened) {
-  return `<div class="stamp ${happened ? 'yes' : 'no'}">${happened ? 'Det hände' : 'Det hände inte'}</div>`;
-}
-
-function probabilityLine(current) {
-  const side = current.side === 'more' ? 'mer än hälften' : 'mindre än hälften';
-  return `<b>${current.hits} av ${current.total}</b> utfall = <b>${formatPercent(current.hits, current.total)}</b> → ${side}`;
-}
-
-function hostRevealHtml() {
-  const state = host.state;
-  const current = state.current;
-  const rows = state.players
-    .map((player) => {
-      const correct = player.answer === current.side;
-      const answer = player.answer === 'more' ? 'mer' : 'mindre';
-      return `<li class="result-chip ${correct ? 'good' : 'bad'}">
-        <span class="dot c${player.color}"></span>
-        <span class="pname">${esc(player.name)}</span>
-        <span class="answer">${answer}</span>
-        <b class="verdict">${correct ? '✓' : '✗'}</b>
-      </li>`;
-    })
+function logHtml(log) {
+  if (!log.length) return '';
+  const rows = [...log]
+    .slice(-4)
+    .reverse()
+    .map((entry) => `<li class="log-${esc(entry.kind)}">${esc(entry.text)}</li>`)
     .join('');
-  const sum = current.roll.reduce((total, value) => total + value, 0);
-  const last = current.round >= state.roundsTotal;
+  return `<ul class="log">${rows}</ul>`;
+}
+
+function bustLine(dice) {
+  if (dice <= 0) return '';
+  const { p, busts, total } = bustProbability(dice);
+  return `Kraschrisk med ${dice} ${dice === 1 ? 'tärning' : 'tärningar'}: <b>${formatPercent(p)}</b> (${busts} av ${total} utfall)`;
+}
+
+function hostTurnHtml() {
+  const state = host.state;
+  const turn = state.turn;
+  const player = activePlayer(state);
+  const selection = turn.selection;
+  const picked = selectedValues(turn);
+  const pickedPoints = selectionPoints(turn);
   return `
-    <div class="panel reveal-panel">
+    <div class="panel turn-panel">
       <div class="round-row">
-        <span class="pill">Rond ${current.round} / ${state.roundsTotal}</span>
-        <span class="timer-text">nästa rond om <b data-countdown>0</b> s</span>
+        <span class="pill">Tur</span>
+        <span class="muted">mål ${state.target} p</span>
       </div>
-      <h2 class="question small">${esc(current.text)}</h2>
-      <div class="dice-row" id="host-dice">${diceHtml(current.roll)}</div>
-      <p class="sum">Summa ${sum} · ${current.dice} tärningar</p>
-      ${revealStamp(current.happened)}
-      <p class="prob">${probabilityLine(current)}</p>
-      <ul class="results">${rows || '<li class="empty">Ingen spelare.</li>'}</ul>
+      <h2 class="turn-name"><span class="dot c${player?.color ?? 0}"></span> ${esc(player?.name ?? '—')} slår</h2>
+      <p class="pot">Pott i turen: <b>${turn.turnPoints} p</b>${turn.turnPoints > 0 && turn.roll.length <= 2 ? ` · ${bustLine(turn.roll.length)}` : ''}</p>
+      ${turn.kept.length ? `<p class="label">Sparade (${turn.kept.length})</p>${diceRowHtml(turn.kept, { kept: turn.kept })}` : ''}
+      <p class="label">Kastet${selection.length ? ` — ${esc(describeSelection(picked))} = ${pickedPoints} p` : ''}</p>
+      ${diceRowHtml(turn.roll, { selected: selection })}
+      <p class="muted">${turn.roll.length} av 6 tärningar kvar${turn.roll.length > 2 ? ` · ${bustLine(turn.roll.length)}` : ''}</p>
+      ${logHtml(state.log)}
       <div class="controls">
-        <button class="btn btn-primary" type="button" data-act="next">${last ? 'Visa slutresultatet' : 'Nästa runda'}</button>
+        <button class="btn btn-ghost" type="button" data-act="skip">Hoppa över turen</button>
       </div>
     </div>`;
 }
 
-function standingsHtml(table, { highlight = null, limit = 0 } = {}) {
-  const rows = (limit ? table.slice(0, limit) : table)
+function standingsHtml(table, { highlight = null } = {}) {
+  return `<ul class="standings">${table
     .map((player) => {
-      const me = highlight && player.token === highlight;
       const medal = player.place === 1 ? '🥇' : player.place === 2 ? '🥈' : player.place === 3 ? '🥉' : `${player.place}.`;
+      const me = highlight && player.token === highlight;
       return `<li class="standing${me ? ' me' : ''}">
         <span class="medal">${medal}</span>
         <span class="dot c${player.color}"></span>
@@ -596,25 +494,7 @@ function standingsHtml(table, { highlight = null, limit = 0 } = {}) {
         <b class="pscore">${player.score} p</b>
       </li>`;
     })
-    .join('');
-  return `<ul class="standings">${rows}</ul>`;
-}
-
-function historyHtml(history) {
-  if (!history.length) return '';
-  const rows = [...history]
-    .reverse()
-    .map((item) => {
-      const side = item.side === 'more' ? 'mer' : 'mindre';
-      return `<li>
-        <span class="h-round">${item.round}</span>
-        <span class="h-text">${esc(item.text)}</span>
-        <span class="h-p">${item.hits}/${item.total} = ${formatPercent(item.hits, item.total)} → ${side}</span>
-        <span class="h-dice">${item.roll.join(' ')}</span>
-      </li>`;
-    })
-    .join('');
-  return `<details class="history"><summary>Ronderna som varit (${history.length})</summary><ol>${rows}</ol></details>`;
+    .join('')}</ul>`;
 }
 
 function hostOverHtml() {
@@ -624,14 +504,13 @@ function hostOverHtml() {
   const headline = top.length > 1
     ? `${top.map((player) => esc(player.name)).join(' & ')} delar segern`
     : `${esc(top[0]?.name ?? '—')} vinner`;
-  const score = top[0]?.score ?? 0;
   return `
     <div class="panel over-panel">
       <p class="eyebrow">Slutresultat</p>
       <h2 class="winner">${headline}</h2>
-      <p class="muted">${score} av ${state.roundsTotal} rätt.</p>
+      <p class="muted">${top[0]?.score ?? 0} av ${state.target} p.</p>
       ${standingsHtml(table)}
-      ${historyHtml(state.history)}
+      ${logHtml(state.log)}
       <div class="controls">
         <button class="btn btn-primary" type="button" data-act="restart">Spela igen</button>
         <button class="btn btn-ghost" type="button" data-act="leave">Avsluta rummet</button>
@@ -665,15 +544,11 @@ function startPlayer(code) {
     room: null,
     hostId: null,
     state: null,
-    clock: null,
     joinSentAt: 0,
-    pending: null,
-    animatedRound: 0,
     full: false,
   };
   showScreen('play');
-  const savedName = storageGet(NAME_KEY);
-  renderPlayerJoin(savedName ?? '');
+  renderPlayerJoin(storageGet(NAME_KEY) ?? '');
 }
 
 function renderPlayerJoin(prefill) {
@@ -690,8 +565,7 @@ function renderPlayerJoin(prefill) {
       </form>
       <p class="muted">Namnet syns på storskärmen. Inget konto, ingen app.</p>
     </div>`;
-  const form = $('#play-join');
-  form?.addEventListener('submit', async (event) => {
+  $('#play-join')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const name = cleanName($('#play-name')?.value ?? '');
     if (!name) {
@@ -708,9 +582,7 @@ function renderPlayerJoin(prefill) {
 
 async function connectPlayer() {
   const stage = $('#player-stage');
-  if (stage) {
-    stage.innerHTML = `<div class="panel"><p class="muted">Ansluter till rum ${esc(play.code)}…</p></div>`;
-  }
+  if (stage) stage.innerHTML = `<div class="panel"><p class="muted">Ansluter till rum ${esc(play.code)}…</p></div>`;
   playerStatus('connecting', 'Ansluter…');
   try {
     const { join } = await importSdk();
@@ -773,22 +645,12 @@ function attachPlayerRoom() {
       renderPlayer();
       return;
     }
-    if (kind === 'state') {
-      if (from !== play.hostId) return;
+    if (kind === 'state' && from === play.hostId) {
       const incoming = sanitizeIncomingState(parseJson(rest));
       if (!incoming) return;
       play.state = incoming;
-      play.clock = { ms: incoming.remainingMs ?? 0, at: performance.now() };
-      if (play.pending && play.pending.round !== incoming.round) play.pending = null;
       if (!findPlayer(incoming, play.token)) sendJoin();
       renderPlayer();
-      return;
-    }
-    if (kind === 'clock') {
-      if (from !== play.hostId) return;
-      const payload = parseJson(rest);
-      if (!payload) return;
-      play.clock = { ms: Number(payload.ms) || 0, at: performance.now() };
     }
   });
 
@@ -806,19 +668,22 @@ function sendJoin() {
   safeSend(play.room, play.hostId, `join:${JSON.stringify({ token: play.token, name: play.name })}`);
 }
 
-function playerAnswer(side) {
-  if (!play?.state || !play.hostId) return;
-  if (play.state.phase !== PHASE.QUESTION) return;
-  const me = findPlayer(play.state, play.token);
-  if (me?.answered || play.pending) return;
-  play.pending = { round: play.state.round, side };
-  safeSend(play.room, play.hostId, `answer:${JSON.stringify({ token: play.token, side })}`);
-  renderPlayer();
+function sendAction(kind, extra = {}) {
+  if (!play?.room || !play.hostId) return;
+  safeSend(play.room, play.hostId, `${kind}:${JSON.stringify({ token: play.token, ...extra })}`);
 }
 
-function playerRemaining() {
-  if (!play?.state?.current || !play.clock) return 0;
-  return Math.max(0, play.clock.ms - (performance.now() - play.clock.at));
+function playerToggleDie(index) {
+  if (!play?.state?.turn) return;
+  const selection = play.state.turn.selection;
+  const next = selection.includes(index)
+    ? selection.filter((item) => item !== index)
+    : [...selection, index];
+  next.sort((a, b) => a - b);
+  // Paint the tap at once; the host's state confirms it a moment later.
+  play.state.turn.selection = next;
+  renderPlayer();
+  sendAction('sel', { indices: next });
 }
 
 function renderPlayer() {
@@ -850,123 +715,80 @@ function renderPlayer() {
   const table = ranking(state);
 
   if (state.phase === PHASE.LOBBY) {
+    const count = connectedPlayers(state).length;
     stage.innerHTML = `
       <div class="panel center">
         <p class="eyebrow">Du är med</p>
         <h2>Hej ${esc(me.name)}!</h2>
-        <p class="muted">${connectedPlayers(state).length} ${plural(connectedPlayers(state).length, 'spelare', 'spelare')} inne i rum ${esc(play.code)}. Väntar på att värden trycker igång.</p>
+        <p class="muted">${count} inne i rum ${esc(play.code)} · mål ${state.target} p. Väntar på att värden slår första kastet.</p>
       </div>`;
     return;
   }
 
-  if (state.phase === PHASE.QUESTION) {
-    const current = state.current;
-    const answered = me.answered ? me.answer : play.pending?.side ?? null;
-    const locked = Boolean(answered);
-    stage.innerHTML = `
-      <div class="panel play-panel">
-        <div class="round-row">
-          <span class="pill">Rond ${current.round} / ${state.roundsTotal}</span>
-          <span class="timer-text"><b data-countdown>0</b> s</span>
-        </div>
-        <div class="timebar"><span class="timebar-fill" data-bar></span></div>
-        <h2 class="question">${esc(current.text)}</h2>
-        <p class="ask">Händer det mer eller mindre än hälften av gångerna?</p>
-        <div class="answer-buttons">
-          <button class="answer-btn less${answered === 'less' ? ' picked' : ''}" type="button" data-side="less" ${locked ? 'disabled' : ''}>
-            <span class="ab-mark">▼</span>
-            <span class="ab-title">Mindre än hälften</span>
-          </button>
-          <button class="answer-btn more${answered === 'more' ? ' picked' : ''}" type="button" data-side="more" ${locked ? 'disabled' : ''}>
-            <span class="ab-mark">▲</span>
-            <span class="ab-title">Mer än hälften</span>
-          </button>
-        </div>
-        ${locked ? `<p class="locked">Ditt svar är låst: <b>${answered === 'more' ? 'mer än hälften' : 'mindre än hälften'}</b></p>` : '<p class="muted">Tryck på ditt svar — det går inte att ångra.</p>'}
-      </div>`;
-    return;
-  }
-
-  if (state.phase === PHASE.REVEAL) {
-    const current = state.current;
-    const myAnswer = me.answer;
-    const correct = myAnswer === current.side;
-    const answered = myAnswer !== null;
-    stage.innerHTML = `
-      <div class="panel play-panel">
-        <div class="round-row">
-          <span class="pill">Rond ${current.round} / ${state.roundsTotal}</span>
-          <span class="muted small">${me.score} poäng</span>
-        </div>
-        <h2 class="question small">${esc(current.text)}</h2>
-        <div class="dice-row compact" id="play-dice">${diceHtml(current.roll)}</div>
-        ${revealStamp(current.happened)}
-        <p class="prob">${probabilityLine(current)}</p>
-        <div class="verdict-card ${!answered ? 'none' : correct ? 'good' : 'bad'}">
-          <b>${!answered ? 'Inget svar' : correct ? 'Rätt! +1 poäng' : 'Fel svar'}</b>
-          <span>${answered ? `Du svarade ${myAnswer === 'more' ? 'mer' : 'mindre'} än hälften.` : 'Tiden rann ut.'}</span>
-        </div>
-        ${standingsHtml(table, { highlight: play.token, limit: 5 })}
-        <p class="muted small">Nästa rond om <b data-countdown>0</b> s</p>
-      </div>`;
-    if (play.animatedRound !== current.round) {
-      play.animatedRound = current.round;
-      const row = $('#play-dice', stage);
-      if (row) flickerDice(row, current.roll);
+  if (state.phase === PHASE.TURN) {
+    const turn = state.turn;
+    const owner = findPlayer(state, turn.token);
+    const mine = turn.token === play.token;
+    if (!mine) {
+      stage.innerHTML = `
+        <div class="panel play-panel center">
+          <p class="eyebrow">Väntar på din tur</p>
+          <h2 class="turn-name"><span class="dot c${owner?.color ?? 0}"></span> ${esc(owner?.name ?? '—')} slår</h2>
+          ${turn.kept.length ? `<p class="label">Sparade</p>${diceRowHtml(turn.kept, { kept: turn.kept })}` : ''}
+          ${diceRowHtml(turn.roll)}
+          <p class="pot">Pott i turen: <b>${turn.turnPoints} p</b></p>
+          ${standingsHtml(table, { highlight: play.token })}
+        </div>`;
+      return;
     }
+
+    const selection = turn.selection;
+    const picked = selectedValues(turn);
+    const pickedPoints = selectionPoints(turn);
+    const keptTotal = turn.kept.length;
+    const afterKeep = DICE_COUNT - keptTotal - selection.length;
+    const canKeep = pickedPoints > 0;
+    const canBank = turn.turnPoints > 0;
+    const risk = afterKeep > 0 ? afterKeep : DICE_COUNT;
+    stage.innerHTML = `
+      <div class="panel play-panel">
+        <div class="round-row">
+          <span class="pill">Din tur</span>
+          <span class="muted">mål ${state.target} p</span>
+        </div>
+        ${keptTotal ? `<p class="label">Sparade (${keptTotal})</p>${diceRowHtml(turn.kept, { kept: turn.kept })}` : ''}
+        <p class="pot">Pott: <b>${turn.turnPoints} p</b> · ${turn.roll.length} ${turn.roll.length === 1 ? 'tärning' : 'tärningar'} i kastet</p>
+        ${diceRowHtml(turn.roll, { selected: selection, tappable: true })}
+        <p class="selected-line">${selection.length ? `Valt: ${esc(describeSelection(picked))} = <b>${pickedPoints} p</b>` : 'Tryck på tärningarna du vill spara.'}</p>
+        <div class="action-buttons">
+          <button class="btn btn-primary" type="button" data-act="keep" ${canKeep ? '' : 'disabled'}>
+            ${canKeep ? `Spara ${pickedPoints} p och slå igen` : 'Spara och slå igen'}
+          </button>
+          <button class="btn" type="button" data-act="bank" ${canBank ? '' : 'disabled'}>
+            ${canBank ? `Stanna — säkra ${turn.turnPoints} p` : 'Stanna'}
+          </button>
+        </div>
+        <p class="muted small">${canKeep ? bustLine(risk) : 'Slå först, eller stanna om du redan har poäng i potten.'}</p>
+        ${standingsHtml(table, { highlight: play.token })}
+      </div>`;
     return;
   }
 
   // OVER
-  const mine = table.find((player) => player.token === play.token);
   const top = winners(state);
   const iWon = top.some((player) => player.token === play.token);
   const headline = iWon
     ? (top.length > 1 ? 'Delad seger!' : 'Du vann!')
     : `${esc(top[0]?.name ?? '—')} vann`;
+  const mine = table.find((player) => player.token === play.token);
   stage.innerHTML = `
     <div class="panel center over-panel">
       <p class="eyebrow">Slutresultat</p>
       <h2 class="winner">${headline}</h2>
-      ${mine ? `<p class="place">Du kom <b>${ordinal(mine.place)}</b> med <b>${mine.score}</b> av ${state.roundsTotal} rätt.</p>` : ''}
+      ${mine ? `<p class="place">Du kom <b>${mine.place}:a</b> med <b>${mine.score} p</b>.</p>` : ''}
       ${standingsHtml(table, { highlight: play.token })}
-      ${historyHtml(state.history)}
       <p class="muted small">Väntar på att värden startar en ny omgång.</p>
     </div>`;
-}
-
-/* -------------------------------------------------------------- timer loop */
-
-function paintTimer() {
-  let remaining = 0;
-  let total = QUESTION_MS;
-  let active = false;
-  let root = null;
-
-  if (host && host.state?.current && document.getElementById('screen-host')?.hidden === false) {
-    root = $('#host-main');
-    active = host.state.phase === PHASE.QUESTION || host.state.phase === PHASE.REVEAL;
-    remaining = Math.max(0, host.state.current.endsAt - Date.now());
-    total = host.state.phase === PHASE.QUESTION ? QUESTION_MS : REVEAL_MS;
-  } else if (play && play.state?.current && document.getElementById('screen-play')?.hidden === false) {
-    root = $('#player-stage');
-    active = play.state.phase === PHASE.QUESTION || play.state.phase === PHASE.REVEAL;
-    remaining = playerRemaining();
-    total = play.state.phase === PHASE.QUESTION ? QUESTION_MS : REVEAL_MS;
-  }
-  if (!root) return;
-  const seconds = active ? Math.max(0, Math.ceil(remaining / 1000)) : 0;
-  for (const el of $$('[data-countdown]', root)) el.textContent = String(seconds);
-  const ratio = active && total > 0 ? Math.max(0, Math.min(1, remaining / total)) : 0;
-  for (const bar of $$('[data-bar]', root)) {
-    bar.style.width = `${(ratio * 100).toFixed(1)}%`;
-    bar.dataset.low = remaining <= 3000 ? 'true' : 'false';
-  }
-}
-
-function frame() {
-  paintTimer();
-  requestAnimationFrame(frame);
 }
 
 /* ---------------------------------------------------------------- screens */
@@ -980,7 +802,6 @@ function showScreen(name) {
 }
 
 function boot() {
-  requestAnimationFrame(frame);
   const params = new URLSearchParams(location.search);
   const playCode = (params.get('play') ?? '').toUpperCase();
 
@@ -1002,18 +823,24 @@ function boot() {
   }
 
   document.addEventListener('click', (event) => {
-    const target = event.target.closest?.('[data-act]');
-    if (target) {
-      const act = target.dataset.act;
-      if (act === 'start') hostStart();
-      else if (act === 'reveal') hostRevealNow();
-      else if (act === 'next') hostNext();
-      else if (act === 'restart') hostRestart();
-      else if (act === 'leave') hostLeave();
+    const die = event.target.closest?.('[data-die]');
+    if (die && !die.disabled) {
+      playerToggleDie(Number(die.dataset.die));
       return;
     }
-    const side = event.target.closest?.('[data-side]');
-    if (side) playerAnswer(side.dataset.side);
+    const target = event.target.closest?.('[data-target]');
+    if (target) {
+      hostSetTarget(Number(target.dataset.target));
+      return;
+    }
+    const act = event.target.closest?.('[data-act]')?.dataset.act;
+    if (!act) return;
+    if (act === 'start') hostStart();
+    else if (act === 'skip') hostSkip();
+    else if (act === 'restart') hostRestart();
+    else if (act === 'leave') hostLeave();
+    else if (act === 'keep') sendAction('keep');
+    else if (act === 'bank') sendAction('bank');
   });
 
   window.__oddsen = { get host() { return host; }, get play() { return play; } };

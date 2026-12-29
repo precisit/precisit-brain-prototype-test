@@ -1,76 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LOG_LIMIT,
   MAX_PLAYERS,
   PHASE,
-  QUESTION_MS,
-  REVEAL_MS,
-  ROUNDS,
+  TARGET_CHOICES,
+  activePlayer,
   addOrRejoinPlayer,
-  allAnswered,
+  bank,
   cleanName,
   cleanToken,
   createGameState,
+  findPlayer,
+  keepSelection,
   markPeerDisconnected,
-  nextRound,
+  passTurn,
   publicState,
   ranking,
-  resolveRound,
-  rollDice,
+  setTarget,
+  skipTurn,
   startGame,
-  submitAnswer,
-  tick,
-  winners,
+  toggleSelection,
 } from '../game.js';
-import { correctSide, eventById } from '../events.js';
 
-const T0 = 1_000_000;
-const seq = (values) => {
-  let i = 0;
-  return () => values[i++ % values.length];
-};
-
-function seededRng(seed = 1) {
-  let state = seed >>> 0;
+/** An rng that deals the given dice in order, then 1s forever. */
+function scripted(...rolls) {
+  const flat = rolls.flat();
+  let index = 0;
   return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
+    const value = flat[index++];
+    return value === undefined ? 0 : (value - 0.5) / 6;
   };
 }
 
 function lobbyWith(names) {
   const state = createGameState();
-  names.forEach((name, index) => {
-    addOrRejoinPlayer(state, {
-      token: `token-${index}-abcdefgh`,
-      name,
-      peerId: index + 1,
-    });
+  names.forEach((name, i) => {
+    addOrRejoinPlayer(state, { token: `token-${i}-abcdefgh`, name, peerId: i + 1 });
   });
   return state;
 }
 
+const ADA = 'token-0-abcdefgh';
+const GRACE = 'token-1-abcdefgh';
+
 test('names and tokens are cleaned', () => {
   assert.equal(cleanName('  Ada \n Lovelace  '), 'Ada Lovelace');
   assert.equal(cleanName('x'.repeat(40)).length, 20);
-  assert.equal(cleanName(undefined), '');
   assert.equal(cleanToken('token-0-abcdefgh'), 'token-0-abcdefgh');
   assert.equal(cleanToken('bad token!'), '');
   assert.equal(cleanToken('short'), '');
 });
 
-test('players join, rejoin with the same token, and the room has a ceiling', () => {
+test('players join, rejoin with the same token and the table has a ceiling', () => {
   const state = createGameState();
-  const first = addOrRejoinPlayer(state, { token: 'aaaaaaaa-1', name: 'Ada', peerId: 1 });
+  const first = addOrRejoinPlayer(state, { token: ADA, name: 'Ada', peerId: 1 });
   assert.equal(first.rejoined, false);
   assert.equal(first.player.color, 0);
-
-  const again = addOrRejoinPlayer(state, { token: 'aaaaaaaa-1', name: 'Ada L', peerId: 7 });
+  const again = addOrRejoinPlayer(state, { token: ADA, name: 'Ada L', peerId: 7 });
   assert.equal(again.rejoined, true);
   assert.equal(state.players.length, 1);
-  assert.equal(again.player.name, 'Ada L', 'renames in the lobby');
+  assert.equal(again.player.name, 'Ada L');
   assert.equal(again.player.peerId, 7);
-  assert.equal(again.player.connected, true);
 
   for (let i = 1; i < MAX_PLAYERS; i += 1) {
     assert.ok(addOrRejoinPlayer(state, { token: `player-${i}-xxxx`, name: `P${i}`, peerId: 100 + i }));
@@ -79,154 +70,183 @@ test('players join, rejoin with the same token, and the room has a ceiling', () 
   assert.equal(addOrRejoinPlayer(state, { token: 'one-too-many', name: 'Sent', peerId: 999 }), null);
 });
 
-test('a dropped peer is marked disconnected and can come back', () => {
-  const state = lobbyWith(['Ada', 'Grace']);
-  const dropped = markPeerDisconnected(state, 2);
-  assert.equal(dropped.name, 'Grace');
-  assert.equal(dropped.connected, false);
-  const back = addOrRejoinPlayer(state, { token: 'token-1-abcdefgh', name: 'Grace', peerId: 55 });
-  assert.equal(back.player.connected, true);
-  assert.equal(back.player.peerId, 55);
+test('the host picks the winning total in the lobby only', () => {
+  const state = lobbyWith(['Ada']);
+  assert.equal(state.target, 4000);
+  assert.equal(setTarget(state, 2000), true);
+  assert.equal(state.target, 2000);
+  assert.equal(setTarget(state, 1234), false);
+  assert.ok(TARGET_CHOICES.includes(6000));
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) });
+  assert.equal(setTarget(state, 6000), false, 'locked once the first die is cast');
 });
 
-test('a game needs at least one player and starts in the question phase', () => {
+test('starting the game rolls six dice for the first player', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  assert.equal(startGame(state, { rng: scripted([1, 2, 3, 4, 5, 6]) }), true);
+  assert.equal(state.phase, PHASE.TURN);
+  assert.equal(activePlayer(state).token, ADA);
+  assert.deepEqual(state.turn.roll, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(state.turn.kept, []);
+  assert.equal(state.turn.turnPoints, 0);
+  assert.equal(startGame(state), false, 'cannot start twice');
+
   const empty = createGameState();
-  assert.equal(startGame(empty, { now: T0 }), false);
-
-  const state = lobbyWith(['Ada', 'Grace']);
-  assert.equal(startGame(state, { now: T0, rng: seededRng(4) }), true);
-  assert.equal(state.phase, PHASE.QUESTION);
-  assert.equal(state.round, 1);
-  assert.equal(state.roundsTotal, ROUNDS);
-  assert.equal(state.current.endsAt, T0 + QUESTION_MS);
-  assert.equal(state.deck.length, ROUNDS);
-  assert.equal(startGame(state, { now: T0 }), false, 'cannot start twice');
+  assert.equal(startGame(empty), false, 'needs a player');
 });
 
-test('answers lock in, and only connected players count toward "all answered"', () => {
+test('only the player whose turn it is can touch the dice', () => {
   const state = lobbyWith(['Ada', 'Grace']);
-  startGame(state, { now: T0, rng: seededRng(2) });
-
-  assert.equal(submitAnswer(state, { token: 'token-0-abcdefgh', peerId: 1, side: 'more', now: T0 + 10 }), true);
-  assert.equal(submitAnswer(state, { token: 'token-0-abcdefgh', peerId: 1, side: 'less', now: T0 + 20 }), false, 'locked');
-  assert.equal(submitAnswer(state, { token: 'token-0-abcdefgh', peerId: 1, side: 'maybe', now: T0 + 30 }), false, 'bad side');
-  assert.equal(submitAnswer(state, { token: 'nope-nope-nope', peerId: 99, side: 'less', now: T0 + 30 }), false, 'unknown player');
-  assert.equal(submitAnswer(state, { token: 'token-1-abcdefgh', peerId: 1, side: 'less', now: T0 + 40 }), false, 'wrong peer for token');
-  assert.equal(submitAnswer(state, { token: 'token-1-abcdefgh', peerId: 2, side: 'less', now: T0 + QUESTION_MS + 1 }), false, 'after the bell');
-
-  assert.equal(allAnswered(state), false);
-  assert.equal(submitAnswer(state, { token: 'token-1-abcdefgh', peerId: 2, side: 'less', now: T0 + 50 }), true);
-  assert.equal(allAnswered(state), true);
-
-  markPeerDisconnected(state, 2);
-  const late = lobbyWith(['Ada', 'Grace']);
-  startGame(late, { now: T0, rng: seededRng(2) });
-  submitAnswer(late, { token: 'token-0-abcdefgh', peerId: 1, side: 'more', now: T0 + 10 });
-  markPeerDisconnected(late, 2);
-  assert.equal(allAnswered(late), true, 'a player who dropped does not block the round');
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6]) });
+  assert.equal(toggleSelection(state, { token: ADA, index: 0 }), true);
+  assert.equal(toggleSelection(state, { token: GRACE, index: 1 }), false, 'not your turn');
+  assert.equal(toggleSelection(state, { token: ADA, index: 99 }), false, 'no such die');
+  assert.equal(toggleSelection(state, { token: 'nope-nope-nope', index: 0 }), false);
+  assert.deepEqual(state.turn.selection, [0]);
+  toggleSelection(state, { token: ADA, index: 0 });
+  assert.deepEqual(state.turn.selection, [], 'tapping again drops it');
 });
 
-test('the answer stays secret until the reveal', () => {
+test('keeping dice scores them, sets them aside and rolls the rest', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [5, 2, 3, 4]) });
+  toggleSelection(state, { token: ADA, index: 0 }); // the 1
+  toggleSelection(state, { token: ADA, index: 1 }); // the 5
+  const result = keepSelection(state, { token: ADA, peerId: 1, rng: scripted([5, 2, 3, 4]) });
+  assert.deepEqual(result, { result: 'rolled' });
+  assert.equal(state.turn.turnPoints, 150);
+  assert.deepEqual(state.turn.kept, [1, 5]);
+  assert.deepEqual(state.turn.roll, [5, 2, 3, 4]);
+  assert.deepEqual(state.turn.selection, []);
+  assert.equal(activePlayer(state).token, ADA, 'still their turn');
+});
+
+test('a selection with a non-scoring die is refused', () => {
   const state = lobbyWith(['Ada']);
-  startGame(state, { now: T0, rng: seededRng(2) });
-  submitAnswer(state, { token: 'token-0-abcdefgh', peerId: 1, side: 'more', now: T0 + 10 });
-
-  const during = publicState(state);
-  assert.equal(during.players[0].answered, true);
-  assert.equal(during.players[0].answer, null);
-  assert.equal('peerId' in during.players[0], false);
-
-  resolveRound(state, { now: T0 + 200, roll: [1, 1] });
-  const after = publicState(state);
-  assert.equal(after.players[0].answer, 'more');
-  assert.ok(after.history.length === 1);
+  startGame(state, { rng: scripted([1, 2, 3, 6, 4, 2]) });
+  toggleSelection(state, { token: ADA, index: 1 }); // the 2, scores nothing
+  assert.equal(keepSelection(state, { token: ADA, rng: scripted() }), false);
+  toggleSelection(state, { token: ADA, index: 0 }); // 1 + 2
+  assert.equal(keepSelection(state, { token: ADA, rng: scripted() }), false);
+  assert.equal(state.turn.turnPoints, 0);
 });
 
-test('a round scores one point per correct call and resolves the roll', () => {
-  const state = lobbyWith(['Ada', 'Grace']);
-  startGame(state, { now: T0, rng: seededRng(9) });
-  const event = eventById(state.current.eventId);
-  const side = correctSide(event);
-
-  submitAnswer(state, { token: 'token-0-abcdefgh', peerId: 1, side, now: T0 + 10 });
-  submitAnswer(state, {
-    token: 'token-1-abcdefgh',
-    peerId: 2,
-    side: side === 'more' ? 'less' : 'more',
-    now: T0 + 20,
-  });
-
-  // A roll that makes the event happen.
-  let goodRoll = null;
-  for (let a = 1; a <= 6 && !goodRoll; a += 1) {
-    for (let b = 1; b <= 6 && !goodRoll; b += 1) {
-      if (event.dice === 2 && event.test([a, b])) goodRoll = [a, b];
-    }
-  }
-  if (event.dice !== 2) goodRoll = null;
-
-  const resolved = resolveRound(state, { now: T0 + 300, roll: goodRoll });
-  assert.equal(resolved, true);
-  assert.equal(state.phase, PHASE.REVEAL);
-  assert.equal(state.current.endsAt, T0 + 300 + REVEAL_MS);
-  assert.equal(state.players[0].score, 1);
-  assert.equal(state.players[1].score, 0);
-  assert.equal(state.history.length, 1);
-  assert.equal(state.history[0].side, side);
-  assert.equal(state.history[0].total, 6 ** event.dice);
-
-  assert.equal(resolveRound(state, { now: T0 + 400, roll: [1, 2] }), false, 'cannot resolve twice');
-});
-
-test('the host clock rolls, advances and ends the game', () => {
+test('using all six dice brings all six back, points stay in the pot', () => {
   const state = lobbyWith(['Ada']);
-  startGame(state, { now: T0, rng: seededRng(11) });
-  let now = T0;
-  let guard = 0;
-  const maxSteps = 5000;
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [6, 6, 6, 2, 2, 2]) });
+  for (let i = 0; i < 6; i += 1) toggleSelection(state, { token: ADA, index: i });
+  const result = keepSelection(state, { token: ADA, rng: scripted([6, 6, 6, 2, 2, 2]) });
+  assert.deepEqual(result, { result: 'hot' });
+  assert.equal(state.turn.turnPoints, 1500, 'three ones + three fives');
+  assert.deepEqual(state.turn.kept, [], 'a fresh six dice');
+  assert.deepEqual(state.turn.roll, [6, 6, 6, 2, 2, 2]);
+  assert.equal(activePlayer(state).token, ADA, 'the same turn continues');
+});
 
-  while (state.phase !== PHASE.OVER && guard < maxSteps) {
-    guard += 1;
-    const action = tick(state, now);
-    if (action === 'resolve') {
-      resolveRound(state, { now, roll: rollDice(state.current.dice, seededRng(guard)) });
-    } else if (action === 'advance') {
-      nextRound(state, { now });
-    } else {
-      now += 500;
-    }
-  }
+test('a bust wipes the pot and hands over the dice', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [2, 3, 4], [1, 1, 1, 5, 5, 5]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  const result = keepSelection(state, { token: ADA, rng: scripted([2, 3, 4, 6], [1, 1, 1, 5, 5, 5]) });
+  assert.deepEqual(result, { result: 'bust', lost: 150 });
+  assert.equal(findPlayer(state, ADA).score, 0, 'nothing banked');
+  assert.equal(activePlayer(state).token, GRACE, 'the other player rolls');
+  assert.equal(state.turn.turnPoints, 0);
+  assert.deepEqual(state.turn.roll, [1, 1, 1, 5, 5, 5]);
+  assert.ok(state.log.some((entry) => entry.kind === 'bust'));
+});
 
+test('banking adds the pot to the score and passes the turn', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 2, 3, 4], [5, 5, 5, 2, 2, 2]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  toggleSelection(state, { token: ADA, index: 2 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5, 5]) });
+  assert.equal(state.turn.turnPoints, 1000);
+  assert.equal(bank(state, { token: ADA, rng: scripted([5, 5, 5, 2, 2, 2]) }), 'next');
+  assert.equal(findPlayer(state, ADA).score, 1000);
+  assert.equal(activePlayer(state).token, GRACE);
+});
+
+test('banking refuses an empty pot', () => {
+  const state = lobbyWith(['Ada']);
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) });
+  assert.equal(bank(state, { token: ADA }), false);
+});
+
+test('a bank below the target just passes the dice', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  setTarget(state, 2000);
+  startGame(state, { rng: scripted([2, 2, 2, 2, 2, 2], [1, 1, 1, 5, 5, 5]) });
+  for (let i = 0; i < 6; i += 1) toggleSelection(state, { token: ADA, index: i });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5]) });
+  assert.equal(state.turn.turnPoints, 1600, 'six twos = 8 × 200');
+  assert.equal(bank(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(findPlayer(state, ADA).score, 1600);
+  assert.equal(state.phase, PHASE.TURN);
+  assert.equal(activePlayer(state).token, GRACE);
+});
+
+test('a bank past the target ends the game with a winner', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  setTarget(state, 2000);
+  startGame(state, { rng: scripted([1, 1, 1, 1, 2, 2]) }); // four ones = 2000
+  for (let i = 0; i < 4; i += 1) toggleSelection(state, { token: ADA, index: i });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5]) });
+  assert.equal(state.turn.turnPoints, 2000);
+  assert.equal(bank(state, { token: ADA }), 'win');
   assert.equal(state.phase, PHASE.OVER);
-  assert.equal(state.history.length, ROUNDS);
-  assert.equal(state.current, null);
-  assert.ok(guard < maxSteps);
-  assert.equal(tick(state, now + 100000), null);
+  assert.equal(state.winner, ADA);
+  assert.equal(activePlayer(state), null);
+  assert.deepEqual(ranking(state).map((player) => player.place), [1, 2]);
 });
 
-test('ranking shares a place on equal scores and winners lists everyone on top', () => {
+test('a busted opening roll passes the dice on', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([2, 3, 4, 6, 2, 3], [1, 1, 1, 5, 5, 5]) });
+  assert.equal(activePlayer(state).token, GRACE);
+  assert.ok(state.log.some((entry) => entry.kind === 'bust' && entry.token === ADA));
+});
+
+test('disconnected players are skipped', () => {
   const state = lobbyWith(['Ada', 'Grace', 'Linus']);
-  state.players[0].score = 3;
-  state.players[1].score = 3;
-  state.players[2].score = 1;
-  const table = ranking(state);
-  assert.deepEqual(table.map((player) => player.place), [1, 1, 3]);
-  assert.deepEqual(winners(state).map((player) => player.name).sort(), ['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [1, 1, 1, 5, 5, 5], [1, 1, 1, 5, 5, 5]) });
+  markPeerDisconnected(state, 2); // Grace drops
+  toggleSelection(state, { token: ADA, index: 0 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5]) });
+  assert.equal(bank(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(activePlayer(state).token, 'token-2-abcdefgh', 'Grace is offline, Linus rolls');
 });
 
-test('a late joiner starts on zero and can still score', () => {
-  const state = lobbyWith(['Ada']);
-  startGame(state, { now: T0, rng: seededRng(5) });
-  const late = addOrRejoinPlayer(state, { token: 'late-joiner-1', name: 'Linus', peerId: 42 });
-  assert.equal(late.player.score, 0);
-  assert.equal(late.player.answer, null);
-  assert.equal(submitAnswer(state, { token: 'late-joiner-1', peerId: 42, side: 'more', now: T0 + 100 }), true);
+test('the host can skip a stuck turn', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [1, 2, 2, 2, 5, 6]) });
+  assert.equal(skipTurn(state, { rng: scripted([1, 2, 2, 2, 5, 6]) }), true);
+  assert.equal(activePlayer(state).token, GRACE);
 });
 
-test('resolveRound can roll its own dice when none are handed in', () => {
+test('the public state carries the table but no peer ids', () => {
   const state = lobbyWith(['Ada']);
-  startGame(state, { now: T0, rng: seq([0.5]) });
-  resolveRound(state, { now: T0 + 10 });
-  assert.equal(state.current.roll.length, state.current.dice);
-  for (const value of state.current.roll) assert.ok(value >= 1 && value <= 6);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6]) });
+  const view = publicState(state);
+  assert.equal(view.phase, PHASE.TURN);
+  assert.deepEqual(view.turn.roll, [1, 5, 2, 3, 4, 6]);
+  assert.equal('peerId' in view.players[0], false);
+  assert.ok(Array.isArray(view.log));
+});
+
+test('the log records the start, the keep, the roll and the bank', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 2, 3, 4], [1, 5, 5, 6, 6, 6]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
+  bank(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
+  const kinds = state.log.map((entry) => entry.kind);
+  assert.ok(kinds.includes('start'));
+  assert.ok(kinds.includes('keep'));
+  assert.ok(kinds.includes('roll'));
+  assert.ok(kinds.includes('bank'));
+  assert.ok(state.log.length <= LOG_LIMIT);
 });
