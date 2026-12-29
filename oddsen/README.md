@@ -34,6 +34,28 @@ kast. Sedan väljer du:
 
 Först till målpoängen (2000, 4000 eller 6000 — värden väljer, standard 4000) vinner.
 
+## Lathund och effekter
+
+Knappen **Lathund** (finns på startsidan, storskärmen och telefonen) öppnar en
+ruta med hela poängtabellen, turordningen och kraschrisken per antal tärningar.
+Riskraderna räknas fram av `bustProbability()` så att lathunden aldrig kan bli
+ifrån sig själv.
+
+Varje spelomgång bär ett `event` i tillståndet (`game.js`: `pushEvent`) med en
+`seq` som bara räknar uppåt. Skärmarna jämför `seq` med det senaste de visat och
+spelar effekten en gång:
+
+| Händelse | Effekt |
+|---|---|
+| `bust` | röd **Krasch!**-ruta som skakar till, med potten som försvann |
+| `hot` | gul **Alla sex tärningar!**-ruta med potten som står kvar |
+| `bank` | grön rad: vem som säkrade hur mycket |
+| `win` | grön **vinnare**-ruta |
+
+Dessutom skakar tärningarna till när ett nytt kast kommer in (klassen `rolling`,
+sedan `settled`), och telefonen visar de två senaste raderna ur loggen så att man
+ser vad som hände även när det inte var ens tur.
+
 ## Sannolikhetsdelen
 
 Varje kast visar **kraschrisken** för antalet tärningar som återstår, uträknad
@@ -93,12 +115,13 @@ Node 22 eller nyare, inget att installera:
 node --test test/
 ```
 
-34 tester täcker poängtabellen mot KCD:s värden (en etta 100, tre sexor 600,
+39 tester täcker poängtabellen mot KCD:s värden (en etta 100, tre sexor 600,
 fyra ettor 2000, sex tvåor 1600, stegar 500/750/1500 …), att en tärning som
 inte ingår i en kombination gör valet ogiltigt, kraschsannolikheterna, samt
 hela turflödet: spara → slå igen, "stanna" som räknar in de markerade
 tärningarna, krasch som nollställer potten, "alla sex tärningar" som ger nya sex
-tärningar, målpoäng, tvåspelarkravet och frånkopplade spelare.
+tärningar, målpoäng, tvåspelarkravet, frånkopplade spelare och de händelser
+(`bust`, `hot`, `bank`, `win`) som skärmarna animerar.
 
 ## Filer
 
