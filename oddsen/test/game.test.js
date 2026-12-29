@@ -304,3 +304,64 @@ test('a player who dropped does not count toward the two needed to start', () =>
   markPeerDisconnected(state, 2);
   assert.equal(startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5]) }), false);
 });
+
+test('using all six dice raises a hot event with the pot that stays', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [6, 6, 6, 2, 2, 2]) });
+  for (let i = 0; i < 6; i += 1) toggleSelection(state, { token: ADA, index: i });
+  keepSelection(state, { token: ADA, rng: scripted([6, 6, 6, 2, 2, 2]) });
+  assert.equal(state.event.kind, 'hot');
+  assert.equal(state.event.name, 'Ada');
+  assert.equal(state.event.points, 1500);
+  assert.deepEqual(state.event.dice, [6, 6, 6, 2, 2, 2]);
+  assert.equal(state.event.seq, 1);
+});
+
+test('a bust raises a bust event carrying the lost pot', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 5, 2, 3, 4, 6], [2, 3, 4], [1, 1, 1, 5, 5, 5]) });
+  toggleSelection(state, { token: ADA, index: 0 });
+  toggleSelection(state, { token: ADA, index: 1 });
+  keepSelection(state, { token: ADA, rng: scripted([2, 3, 4, 6], [1, 1, 1, 5, 5, 5]) });
+  assert.equal(state.event.kind, 'bust');
+  assert.equal(state.event.name, 'Ada');
+  assert.equal(state.event.points, 150);
+  assert.deepEqual(state.event.dice, [2, 3, 4, 6]);
+});
+
+test('an opening bust is announced as a bust too', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([2, 3, 4, 6, 2, 3], [1, 1, 1, 5, 5, 5]) });
+  assert.equal(state.event.kind, 'bust');
+  assert.equal(state.event.opening, true);
+  assert.equal(state.event.points, 0);
+});
+
+test('events count up and the newest one is on the public state', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  startGame(state, { rng: scripted([1, 1, 1, 5, 5, 5], [1, 5, 5, 6, 6, 6]) });
+  assert.equal(publicState(state).event, null, 'a plain opening roll carries no event');
+
+  toggleSelection(state, { token: ADA, index: 0 });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5, 5, 6, 6, 6]) });
+  assert.equal(state.event, null, 'an ordinary re-roll is not an event');
+
+  assert.equal(pass(state, { token: ADA, rng: scripted([1, 1, 1, 5, 5, 5]) }), 'next');
+  assert.equal(state.event.kind, 'bank');
+  assert.equal(state.event.seq, 1);
+  assert.equal(state.event.points, 100);
+  assert.equal(state.event.score, 100);
+  assert.deepEqual(publicState(state).event, state.event);
+});
+
+test('banking past the target raises a win event', () => {
+  const state = lobbyWith(['Ada', 'Grace']);
+  setTarget(state, 2000);
+  startGame(state, { rng: scripted([1, 1, 1, 1, 2, 2]) });
+  for (let i = 0; i < 4; i += 1) toggleSelection(state, { token: ADA, index: i });
+  keepSelection(state, { token: ADA, rng: scripted([1, 5]) });
+  assert.equal(pass(state, { token: ADA }), 'win');
+  assert.equal(state.event.kind, 'win');
+  assert.equal(state.event.name, 'Ada');
+  assert.equal(state.event.score, 2000);
+});

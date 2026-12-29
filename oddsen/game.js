@@ -38,7 +38,19 @@ export function createGameState() {
     turn: null,
     log: [],
     winner: null,
+    event: null,
   };
+}
+
+/**
+ * The last thing worth animating on every screen (a bust, a hot-dice re-roll,
+ * a bank, a win). `seq` only ever grows within one game state, so a screen can
+ * tell a fresh event from one it has already shown.
+ */
+function pushEvent(state, event) {
+  const seq = (state.event?.seq ?? 0) + 1;
+  state.event = { seq, ...event };
+  return state.event;
 }
 
 export function findPlayer(state, token) {
@@ -133,6 +145,7 @@ function beginTurn(state, player, { rng, reason }) {
   let guard = 0;
   while (guard++ < state.players.length * 4 && isBust(roll)) {
     pushLog(state, { kind: 'bust', token: player.token, name: player.name, text: `${player.name} kraschade direkt med ${roll.join(' ')}`, dice: roll });
+    pushEvent(state, { kind: 'bust', token: player.token, name: player.name, points: 0, dice: [...roll], opening: true });
     const next = state.players.findIndex((item) => item.token === player.token);
     const following = nextConnectedPlayer(state, next);
     if (!following) break;
@@ -260,6 +273,7 @@ export function keepSelection(state, { token, peerId, rng = Math.random }) {
     turn.kept = [];
     turn.roll = rollDice(DICE_COUNT, rng);
     pushLog(state, { kind: 'hot', token: player.token, name: player.name, text: `${player.name} använde alla sex tärningar — alla slås om!`, dice: turn.roll });
+    pushEvent(state, { kind: 'hot', token: player.token, name: player.name, points: turn.turnPoints, dice: [...turn.roll] });
   } else {
     turn.roll = rollDice(DICE_COUNT - turn.kept.length, rng);
   }
@@ -274,6 +288,7 @@ export function keepSelection(state, { token, peerId, rng = Math.random }) {
       dice: turn.roll,
     });
     const lost = turn.turnPoints;
+    pushEvent(state, { kind: 'bust', token: player.token, name: player.name, points: lost, dice: [...turn.roll] });
     state.turn = null;
     if (!passTurn(state, { rng, reason: 'bust' })) {
       state.phase = PHASE.OVER;
@@ -321,12 +336,14 @@ export function pass(state, { token, peerId, rng = Math.random }) {
   const points = turn.turnPoints;
   player.score += points;
   pushLog(state, { kind: 'bank', token: player.token, name: player.name, text: `${player.name} säkrar ${points} p (totalt ${player.score})`, points });
+  pushEvent(state, { kind: 'bank', token: player.token, name: player.name, points, score: player.score });
   state.turn = null;
 
   if (player.score >= state.target) {
     state.phase = PHASE.OVER;
     state.winner = player.token;
     pushLog(state, { kind: 'win', token: player.token, name: player.name, text: `${player.name} vinner med ${player.score} p` });
+    pushEvent(state, { kind: 'win', token: player.token, name: player.name, points, score: player.score });
     return 'win';
   }
   return passTurn(state, { rng, reason: 'bank' }) ? 'next' : false;
@@ -383,6 +400,7 @@ export function publicState(state) {
         }
       : null,
     log: state.log.slice(-12),
+    event: state.event ? { ...state.event } : null,
   };
 }
 

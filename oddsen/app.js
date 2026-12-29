@@ -26,13 +26,13 @@ import {
   skipTurn,
   startGame,
   winners,
-} from './game.js?v=4';
+} from './game.js?v=5';
 import {
   DICE_COUNT,
   bustProbability,
   describeSelection,
   formatPercent,
-} from './scoring.js?v=4';
+} from './scoring.js?v=5';
 
 // The same publishable jsflow app key as the other Precisit party games. It is
 // public by design; the jsflow app allows https://precisit.github.io and
@@ -157,6 +157,165 @@ function diceHtml(values, { selected = [], kept = [], tappable = false } = {}) {
     .join('');
 }
 
+/* --------------------------------------------------------------- lathund */
+
+/** The cheat sheet: every scoring combination and the bust odds per die. */
+function lathundHtml() {
+  const riskRows = [1, 2, 3, 4, 5, 6]
+    .map((dice) => {
+      const { p, busts, total } = bustProbability(dice);
+      return `<tr>
+        <td>${dice} ${dice === 1 ? 'tärning' : 'tärningar'}</td>
+        <td><b>${formatPercent(p)}</b></td>
+        <td class="muted small">${busts} av ${total} utfall</td>
+      </tr>`;
+    })
+    .join('');
+  return `
+    <p class="muted">Tärningsspelet från Kingdom Come: Deliverance. Sex tärningar, turas om, först till målpoängen vinner.</p>
+    <h3>Så går en tur till</h3>
+    <ol class="how">
+      <li>Slå tärningarna i kastet. Varje kast måste ge poäng — annars är det krasch.</li>
+      <li>Markera minst en poänggivande tärning och tryck <em>Spara och slå igen</em>: poängen läggs i potten och du slår de tärningar som är kvar.</li>
+      <li>Eller tryck <em>Stanna</em>: de markerade tärningarna räknas in, potten läggs till din summa och turen går vidare till nästa spelare.</li>
+      <li><b>Krasch:</b> ger kastet inga poänggivande tärningar nollställs potten och turen går vidare.</li>
+      <li><b>Alla sex:</b> använder du alla sex tärningarna slås alla om igen — potten står kvar.</li>
+      <li>Först till målpoängen vinner.</li>
+    </ol>
+    <h3>Poäng</h3>
+    <table class="sheet">
+      <thead><tr><th>Kombination</th><th>Poäng</th></tr></thead>
+      <tbody>
+        <tr><td>En etta</td><td>100</td></tr>
+        <tr><td>En femma</td><td>50</td></tr>
+        <tr><td>Tre ettor</td><td>1000</td></tr>
+        <tr><td>Tre tvåor</td><td>200</td></tr>
+        <tr><td>Tre treor</td><td>300</td></tr>
+        <tr><td>Tre fyror</td><td>400</td></tr>
+        <tr><td>Tre femmor</td><td>500</td></tr>
+        <tr><td>Tre sexor</td><td>600</td></tr>
+        <tr><td>Fyra lika</td><td>2 × tre lika</td></tr>
+        <tr><td>Fem lika</td><td>4 × tre lika</td></tr>
+        <tr><td>Sex lika</td><td>8 × tre lika</td></tr>
+        <tr><td>Stege 1–2–3–4–5</td><td>500</td></tr>
+        <tr><td>Stege 2–3–4–5–6</td><td>750</td></tr>
+        <tr><td>Stege 1–2–3–4–5–6</td><td>1500</td></tr>
+      </tbody>
+    </table>
+    <p class="muted small">Bara tärningar i samma kast kan bilda en kombination. Fyra fyror = 2 × 400 = 800 p, fem fyror = 1600 p, sex tvåor = 8 × 200 = 1600 p. En etta och en tvåa ger 100 p — tvåan får ligga kvar.</p>
+    <h3>Kraschrisk</h3>
+    <p class="muted small">Räknad på alla utfall för det antal tärningar du slår om.</p>
+    <table class="sheet">
+      <thead><tr><th>Tärningar i kastet</th><th>Kraschrisk</th><th></th></tr></thead>
+      <tbody>${riskRows}</tbody>
+    </table>`;
+}
+
+function openLathund() {
+  const modal = $('#lathund');
+  if (!modal) return;
+  const body = $('#lathund-body', modal);
+  if (body && !body.firstChild) body.innerHTML = lathundHtml();
+  modal.hidden = false;
+  document.body.classList.add('modal-open');
+  $('[data-act="lathund-close"]', modal)?.focus();
+}
+
+function closeLathund() {
+  const modal = $('#lathund');
+  if (modal) modal.hidden = true;
+  document.body.classList.remove('modal-open');
+}
+
+/* -------------------------------------------------------------------- fx */
+
+const FX_MS = { bust: 2600, hot: 2500, win: 3200, bank: 1400 };
+const fx = { seenSeq: 0, timer: null };
+const rollMemory = { host: '', player: '' };
+
+function fxContent(event) {
+  const name = esc(event.name ?? '');
+  const points = Number(event.points) || 0;
+  const score = Number(event.score) || 0;
+  if (event.kind === 'bust') {
+    return {
+      icon: '💥',
+      title: 'Krasch!',
+      sub: points > 0
+        ? `${name} förlorade potten på ${points} p`
+        : `${name} fick inga poänggivande tärningar — turen går vidare`,
+    };
+  }
+  if (event.kind === 'hot') {
+    return {
+      icon: '⚡',
+      title: 'Alla sex tärningar!',
+      sub: `${name} använde alla sex — alla slås om. ${points} p står kvar i potten.`,
+    };
+  }
+  if (event.kind === 'win') {
+    return { icon: '🏆', title: `${name} vinner!`, sub: `${score} p` };
+  }
+  if (event.kind === 'bank') {
+    return { icon: '✅', title: `${name} säkrar ${points} p`, sub: `totalt ${score} p` };
+  }
+  return null;
+}
+
+function showFx(event) {
+  const layer = $('#fx-layer');
+  const content = fxContent(event);
+  if (!layer || !content) return;
+  layer.innerHTML = `
+    <div class="fx fx-${esc(event.kind)}" role="status">
+      <span class="fx-icon" aria-hidden="true">${content.icon}</span>
+      <strong class="fx-title">${content.title}</strong>
+      <span class="fx-sub">${content.sub}</span>
+    </div>`;
+  const node = layer.firstElementChild;
+  clearTimeout(fx.timer);
+  fx.timer = setTimeout(() => {
+    node?.classList.add('out');
+    fx.timer = setTimeout(() => {
+      layer.innerHTML = '';
+    }, 320);
+  }, FX_MS[event.kind] ?? 2000);
+}
+
+/** Play the effect once per event, on every screen that renders the state. */
+function syncFx(state) {
+  const event = state?.event ?? null;
+  if (!event) {
+    fx.seenSeq = 0;
+    return;
+  }
+  if (event.seq <= fx.seenSeq) return;
+  fx.seenSeq = event.seq;
+  showFx(event);
+}
+
+/** Shake the freshly rolled dice once, then let them settle. */
+function animateDice(container, surface, values) {
+  if (!container || !Array.isArray(values) || !values.length) return;
+  const key = `${values.length}:${values.join(',')}`;
+  if (rollMemory[surface] === key) return;
+  rollMemory[surface] = key;
+  const dice = $$('.die:not(.small)', container);
+  if (!dice.length) return;
+  dice.forEach((die, index) => {
+    die.classList.add('rolling');
+    die.style.animationDelay = `${index * 45}ms`;
+  });
+  clearTimeout(animateDice.timer);
+  animateDice.timer = setTimeout(() => {
+    dice.forEach((die) => {
+      die.classList.remove('rolling');
+      die.style.animationDelay = '';
+      die.classList.add('settled');
+    });
+  }, 420);
+}
+
 /* -------------------------------------------------------------- networking */
 
 async function importSdk() {
@@ -250,6 +409,8 @@ async function startHost() {
     link: `${location.origin}${location.pathname}?play=${code}`,
     qr: '',
   };
+  // A restored game must not replay the last bust/hot effect on load.
+  if (restored?.event) fx.seenSeq = restored.event.seq ?? 0;
   for (const player of host.state.players) {
     player.connected = false;
     player.peerId = null;
@@ -443,8 +604,12 @@ function renderHost() {
   if (!main) return;
   const phase = host.state.phase;
   if (phase === PHASE.LOBBY) main.innerHTML = hostLobbyHtml();
-  else if (phase === PHASE.TURN) main.innerHTML = hostTurnHtml();
+  else if (phase === PHASE.TURN) {
+    main.innerHTML = hostTurnHtml();
+    animateDice(main, 'host', host.state.turn.roll);
+  }
   else main.innerHTML = hostOverHtml();
+  syncFx(host.state);
 }
 
 function hostLobbyHtml() {
@@ -469,10 +634,10 @@ function diceRowHtml(values, options = {}) {
   return `<div class="dice-row${values.length > 4 ? ' wrap' : ''}">${diceHtml(values, options)}</div>`;
 }
 
-function logHtml(log) {
+function logHtml(log, count = 4) {
   if (!log.length) return '';
   const rows = [...log]
-    .slice(-4)
+    .slice(-count)
     .reverse()
     .map((entry) => `<li class="log-${esc(entry.kind)}">${esc(entry.text)}</li>`)
     .join('');
@@ -795,8 +960,11 @@ function renderPlayer() {
           ${turn.kept.length ? `<p class="label">Sparade</p>${diceRowHtml(turn.kept, { kept: turn.kept })}` : ''}
           ${diceRowHtml(turn.roll)}
           <p class="pot">Pott i turen: <b>${turn.turnPoints} p</b></p>
+          ${logHtml(state.log, 2)}
           ${standingsHtml(table, { highlight: play.token })}
         </div>`;
+      animateDice(stage, 'player', turn.roll);
+      syncFx(state);
       return;
     }
 
@@ -828,8 +996,11 @@ function renderPlayer() {
           </button>
         </div>
         <p class="muted small">${canKeep ? bustLine(risk) : canPass ? 'Stanna räknar in valda tärningar — markera dem först om du vill ha deras poäng.' : 'Markera tärningarna du vill spara.'}</p>
+        ${logHtml(state.log, 2)}
         ${standingsHtml(table, { highlight: play.token })}
       </div>`;
+    animateDice(stage, 'player', turn.roll);
+    syncFx(state);
     return;
   }
 
@@ -850,6 +1021,7 @@ function renderPlayer() {
         ? `<div class="controls"><button class="btn btn-primary" type="button" data-act="restart">Spela igen</button></div>`
         : '<p class="muted small">Väntar på att värden startar en ny omgång.</p>'}
     </div>`;
+  syncFx(state);
 }
 
 
@@ -1125,6 +1297,15 @@ function boot() {
     else if (act === 'leave') hostLeave();
     else if (act === 'keep') sendAction('keep');
     else if (act === 'pass') sendAction('pass');
+    else if (act === 'lathund') openLathund();
+    else if (act === 'lathund-close') closeLathund();
+  });
+
+  $('#lathund')?.addEventListener('click', (event) => {
+    if (event.target.id === 'lathund') closeLathund();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeLathund();
   });
 
   window.__oddsen = { get host() { return host; }, get play() { return play; } };

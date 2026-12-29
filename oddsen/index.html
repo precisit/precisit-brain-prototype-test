@@ -7,7 +7,7 @@
 <meta name="description" content="Oddsen: tärningsspelet från Kingdom Come: Deliverance (Farkle) för telefoner och en stor skärm. Sex tärningar, turas om, chansa eller säkra — och se kraschrisken räknad i procent. Direkt mellan webbläsare över jsflow.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305212b'/%3E%3Crect x='12' y='12' width='40' height='40' rx='9' fill='%2354cde4'/%3E%3Cg fill='%2305212b'%3E%3Ccircle cx='24' cy='24' r='4'/%3E%3Ccircle cx='40' cy='24' r='4'/%3E%3Ccircle cx='32' cy='32' r='4'/%3E%3Ccircle cx='24' cy='40' r='4'/%3E%3Ccircle cx='40' cy='40' r='4'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=4">
+<link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
 <main id="app">
@@ -21,6 +21,7 @@
     <p class="lede">Tärningsspelet från Kingdom Come: Deliverance: sex tärningar, turas om, plocka ihop kombinationer och avgör själv när du ska säkra poängen — eller slå igen och riskera allt. Precis som i spelet, och med kraschrisken uträknad i procent.</p>
     <div class="landing-actions">
       <a class="btn btn-primary" href="?host">Starta spel på stor skärm</a>
+      <button class="btn btn-ghost" type="button" data-act="lathund">Lathund — vad ger poäng?</button>
       <form id="join-form" class="join-form" autocomplete="off">
         <label for="join-code">Gå med med rumskod</label>
         <div class="join-row">
@@ -44,7 +45,10 @@
         <span class="brand-mark small" aria-hidden="true">⚄</span>
         <span class="room">Rum <b id="host-code">----</b></span>
       </div>
-      <span id="host-status" class="status" data-kind="waiting">Ansluter…</span>
+      <div class="topbar-right">
+        <span id="host-status" class="status" data-kind="waiting">Ansluter…</span>
+        <button class="btn btn-small" type="button" data-act="lathund" aria-label="Visa lathund">Lathund</button>
+      </div>
     </header>
     <div class="host-grid">
       <aside class="host-side">
@@ -62,12 +66,27 @@
         <span class="brand-mark small" aria-hidden="true">⚄</span>
         <span id="player-name" class="room">Oddsen</span>
       </div>
-      <span id="player-status" class="status" data-kind="waiting">Ansluter…</span>
+      <div class="topbar-right">
+        <span id="player-status" class="status" data-kind="waiting">Ansluter…</span>
+        <button class="btn btn-small" type="button" data-act="lathund" aria-label="Visa lathund">Lathund</button>
+      </div>
     </header>
     <section id="player-stage" class="player-stage"></section>
   </section>
 
+  <div id="lathund" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="lathund-title">
+      <div class="modal-head">
+        <h2 id="lathund-title">Lathund</h2>
+        <button class="btn btn-small" type="button" data-act="lathund-close">Stäng</button>
+      </div>
+      <div id="lathund-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="fx-layer" class="fx-layer" aria-live="assertive"></div>
+
 </main>
-<script type="module" src="./app.js?v=5"></script>
+<script type="module" src="./app.js?v=6"></script>
 </body>
 </html>
