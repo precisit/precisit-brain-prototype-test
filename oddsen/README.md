@@ -47,6 +47,18 @@ Det är spelets egentliga beslut: potten växer men risken stiger snabbare när
 få tärningar är kvar. Siffrorna räknas fram i `scoring.js` (inget är skrivet för
 hand) och står på både storskärmen och telefonen.
 
+## Utmaning via Slack (duellänk)
+
+`?duel=KOD` är samma länk för båda spelarna: den som öppnar först blir bordet (och
+spelar sin egen tur på samma skärm), den andra blir gäst. Rollerna avgörs med
+`peersAtJoin.present` från jsflow — den som kom in i ett tomt rum är bordet —
+och om bordet försvunnit (stängd flik, omladdning) tar lägsta peer-id över.
+
+`?watch=KOD` är en tittarsida: den går med i rummet utan namn och utan drag,
+visar ställningen live och skriver `RESULTAT: <vinnare> vinner` i sidtiteln när
+matchen är klar. Den används av Miras resultatvakt (ett cron-jobb som öppnar
+tittarsidan, läser resultatet och postar vinnaren i Slack-tråden).
+
 ## Så fungerar det
 
 Ingen spelserver. Webbläsarna går med i ett [jsflow](https://jsflow.com)-rum
