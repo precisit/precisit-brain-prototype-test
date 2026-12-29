@@ -44,6 +44,7 @@ const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HOST_SAVE_PREFIX = 'oddsen:host:';
 const TOKEN_PREFIX = 'oddsen:token:';
 const NAME_KEY = 'oddsen:name';
+const ROLE_WAIT_MS = 700;
 const PIPS = {
   1: [4],
   2: [0, 8],
@@ -93,6 +94,15 @@ function safeSend(room, id, text) {
     if (pending?.catch) pending.catch(() => {});
   } catch (error) {
     console.warn('send failed', error);
+  }
+}
+
+function safeBroadcast(room, text) {
+  if (!room) return;
+  try {
+    room.broadcast(text);
+  } catch (error) {
+    console.warn('broadcast failed', error);
   }
 }
 
@@ -194,6 +204,10 @@ function joinErrorMessage(error) {
   }
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /* ------------------------------------------------------------------- host */
 
 function hostStatus(kind, text) {
@@ -251,6 +265,8 @@ async function startHost() {
       hostStatus('waiting', error?.code === 'room_full' ? 'Rummet är fullt — försöker igen…' : 'Ansluter…');
     });
     attachHostRoom();
+    // Peers that connected before we became the table deserve a greeting too.
+    for (const id of host.room.peers()) hostSendGreeting(id);
     hostStatus(host.room.peers().length ? 'live' : 'waiting', host.room.peers().length ? 'Live' : 'Väntar på spelare');
     renderHost();
   } catch (error) {
@@ -304,6 +320,10 @@ function attachHostRoom() {
       hostPublish();
       return;
     }
+    if (kind === 'ping') {
+      safeSend(host.room, from, `state:${JSON.stringify(publicState(host.state))}`);
+      return;
+    }
     if (kind === 'sel' && payload) {
       if (setSelection(host.state, { token: payload.token, peerId: from, indices: payload.indices })) hostPublish();
       return;
@@ -338,11 +358,17 @@ function hostPublish() {
   if (host.room) {
     for (const id of host.room.peers()) safeSend(host.room, id, payload);
   }
-  renderHost();
+  if (host.duel && play?.local) {
+    play.state = host.state;
+    renderPlayer();
+  } else {
+    renderHost();
+  }
 }
 
 function hostStart() {
-  if (startGame(host.state)) hostPublish();
+  if (!startGame(host.state)) return;
+  hostPublish();
 }
 
 function hostSetTarget(target) {
@@ -648,6 +674,11 @@ function attachPlayerRoom() {
       renderPlayer();
       return;
     }
+    if (kind === 'ping') {
+      // A spectator (Mira's result watcher) asks for the board.
+      if (play.state) safeSend(room, from, `state:${JSON.stringify(publicState(play.state))}`);
+      return;
+    }
     if (kind === 'state' && from === play.hostId) {
       const incoming = sanitizeIncomingState(parseJson(rest));
       if (!incoming) return;
@@ -672,6 +703,15 @@ function sendJoin() {
 }
 
 function sendAction(kind, extra = {}) {
+  if (play?.local) {
+    // Duel: this browser is the table, so its own moves go straight into the state.
+    const token = play.token;
+    if (kind === 'sel') setSelection(host.state, { token, indices: extra.indices });
+    else if (kind === 'keep') keepSelection(host.state, { token });
+    else if (kind === 'pass') pass(host.state, { token });
+    hostPublish();
+    return;
+  }
   if (!play?.room || !play.hostId) return;
   safeSend(play.room, play.hostId, `${kind}:${JSON.stringify({ token: play.token, ...extra })}`);
 }
@@ -719,6 +759,21 @@ function renderPlayer() {
 
   if (state.phase === PHASE.LOBBY) {
     const count = connectedPlayers(state).length;
+    if (play.local) {
+      stage.innerHTML = `
+        <div class="panel">
+          <p class="eyebrow">Utmaning · rum ${esc(play.code)}</p>
+          <h2>${count >= 2 ? 'Båda är med' : 'Väntar på motståndaren'}</h2>
+          <p class="muted">${count} av 2 inne · mål ${state.target} p. Motståndaren öppnar samma länk och skriver sitt namn.</p>
+          <p class="label">Målpoäng</p>
+          <div class="controls tight">${targetButtonsHtml()}</div>
+          ${standingsHtml(table, { highlight: play.token })}
+          <div class="controls">
+            <button class="btn btn-primary" type="button" data-act="start" ${count >= 2 ? '' : 'disabled'}>Slå första kastet</button>
+          </div>
+        </div>`;
+      return;
+    }
     stage.innerHTML = `
       <div class="panel center">
         <p class="eyebrow">Du är med</p>
@@ -791,7 +846,225 @@ function renderPlayer() {
       <h2 class="winner">${headline}</h2>
       ${mine ? `<p class="place">Du kom <b>${mine.place}:a</b> med <b>${mine.score} p</b>.</p>` : ''}
       ${standingsHtml(table, { highlight: play.token })}
-      <p class="muted small">Väntar på att värden startar en ny omgång.</p>
+      ${play.local
+        ? `<div class="controls"><button class="btn btn-primary" type="button" data-act="restart">Spela igen</button></div>`
+        : '<p class="muted small">Väntar på att värden startar en ny omgång.</p>'}
+    </div>`;
+}
+
+
+/* ------------------------------------------------------------------- duel */
+
+/** ?duel=CODE — the same link for both players; the first one becomes the table. */
+function startDuel(code) {
+  play = {
+    code,
+    token: playerToken(code),
+    name: '',
+    room: null,
+    hostId: null,
+    state: null,
+    joinSentAt: 0,
+    full: false,
+    local: false,
+  };
+  showScreen('play');
+  renderDuelJoin(storageGet(NAME_KEY) ?? '');
+}
+
+function renderDuelJoin(prefill) {
+  const stage = $('#player-stage');
+  if (!stage) return;
+  playerStatus('waiting', `Rum ${play.code}`);
+  stage.innerHTML = `
+    <div class="panel join-panel">
+      <p class="eyebrow">Utmaning · rum ${esc(play.code)}</p>
+      <h2>Vad heter du?</h2>
+      <form id="play-join" class="name-form" autocomplete="off">
+        <input id="play-name" name="name" maxlength="20" placeholder="Ditt namn" aria-label="Ditt namn" value="${esc(prefill)}" autofocus>
+        <button class="btn btn-primary" type="submit">Gå med</button>
+      </form>
+      <p class="muted">Din motståndare öppnar samma länk. Den som öppnar först blir bordet och slår tärningarna.</p>
+    </div>`;
+  $('#play-join')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = cleanName($('#play-name')?.value ?? '');
+    if (!name) {
+      $('#play-name')?.focus();
+      return;
+    }
+    play.name = name;
+    storageSet(NAME_KEY, name);
+    const label = $('#player-name');
+    if (label) label.textContent = name;
+    connectDuel();
+  });
+}
+
+async function connectDuel() {
+  const stage = $('#player-stage');
+  if (stage) stage.innerHTML = `<div class="panel"><p class="muted">Ansluter till matchen…</p></div>`;
+  playerStatus('connecting', 'Ansluter…');
+  let room;
+  try {
+    const { join } = await importSdk();
+    room = await joinWithRetry({ app: APP_KEY, room: ROOM_PREFIX + play.code }, () => {
+      playerStatus('waiting', 'Ansluter…');
+    });
+  } catch (error) {
+    console.error('duel join failed', error);
+    playerStatus('error', 'Kunde inte ansluta');
+    if (stage) {
+      stage.innerHTML = `
+        <div class="panel error-panel">
+          <h2>Kunde inte gå med</h2>
+          <p>${esc(joinErrorMessage(error))}</p>
+          <button class="btn" type="button" onclick="location.reload()">Försök igen</button>
+        </div>`;
+    }
+    return;
+  }
+  play.room = room;
+
+  // peersAtJoin.present is how many peers the service already had when it let
+  // us in: 0 means we are the first, so we are the table. Anyone who comes
+  // later waits for the table's greeting instead.
+  const first = room.peersAtJoin ? room.peersAtJoin.present === 0 : null;
+
+  let greetedBy = null;
+  const probe = (from, data) => {
+    if (greetedBy === null && splitMessage(data)[0] === 'host') greetedBy = from;
+  };
+  const waitForGreeting = async (ms) => {
+    for (let waited = 0; waited < ms && greetedBy === null; waited += 250) await sleep(250);
+  };
+  room.on('message', probe);
+
+  if (first !== true) {
+    // Somebody was already in the room: give their table three seconds to
+    // greet us. If nobody does, the room has no table (a closed tab, a
+    // reload): the lowest peer id takes over, the rest keep waiting for it.
+    await waitForGreeting(3000);
+    for (let round = 0; round < 3 && greetedBy === null; round += 1) {
+      const peers = room.peers();
+      if (peers.length === 0 || room.id <= Math.min(...peers)) break;
+      await waitForGreeting(3000);
+    }
+  }
+  room.off('message', probe);
+
+  if (greetedBy !== null) {
+    play.hostId = greetedBy;
+    attachPlayerRoom();
+    playerStatus('live', 'Live');
+    sendJoin();
+    renderPlayer();
+    return;
+  }
+  becomeDuelHost(room);
+}
+
+function becomeDuelHost(room) {
+  host = {
+    roomCode: play.code,
+    state: createGameState(),
+    room,
+    link: `${location.origin}${location.pathname}?duel=${play.code}`,
+    qr: '',
+    duel: true,
+  };
+  addOrRejoinPlayer(host.state, { token: play.token, name: play.name, peerId: room.id });
+  play.local = true;
+  play.hostId = null;
+  play.state = host.state;
+  attachHostRoom();
+  for (const id of room.peers()) hostSendGreeting(id);
+  playerStatus('live', 'Bordet');
+  hostPublish();
+}
+
+
+/* ------------------------------------------------------------------ watch */
+
+/** ?watch=CODE — a read-only spectator: no name, no moves, just the board. */
+function startWatch(code) {
+  play = {
+    code,
+    token: 'watcher-0000',
+    name: '',
+    room: null,
+    hostId: null,
+    state: null,
+    joinSentAt: 0,
+    full: false,
+    local: false,
+    watch: true,
+  };
+  showScreen('play');
+  const label = $('#player-name');
+  if (label) label.textContent = `Oddsen ${code}`;
+  playerStatus('waiting', 'Tittar');
+  connectWatch();
+}
+
+async function connectWatch() {
+  const stage = $('#player-stage');
+  if (stage) stage.innerHTML = '<div class="panel center"><p class="muted">Letar efter bordet…</p></div>';
+  try {
+    const { join } = await importSdk();
+    const room = await joinWithRetry({ app: APP_KEY, room: ROOM_PREFIX + play.code });
+    play.room = room;
+    room.on('message', (from, data) => {
+      const [kind, rest] = splitMessage(data);
+      if (kind === 'host') {
+        play.hostId = from;
+        return;
+      }
+      if (kind !== 'state') return;
+      const incoming = sanitizeIncomingState(parseJson(rest));
+      if (!incoming) return;
+      play.state = incoming;
+      renderWatch();
+    });
+    playerStatus('live', 'Tittar');
+    renderWatch();
+    safeBroadcast(room, 'ping');
+  } catch (error) {
+    console.error('watch join failed', error);
+    playerStatus('error', 'Kunde inte ansluta');
+    if (stage) stage.innerHTML = `<div class="panel error-panel"><h2>Kunde inte titta</h2><p>${esc(joinErrorMessage(error))}</p></div>`;
+  }
+}
+
+function renderWatch() {
+  const stage = $('#player-stage');
+  if (!stage) return;
+  const state = play.state;
+  if (!state) {
+    stage.innerHTML = '<div class="panel center"><p class="muted">Väntar på bordet…</p></div>';
+    return;
+  }
+  const table = ranking(state);
+  const over = state.phase === PHASE.OVER && state.winner;
+  if (over) {
+    const win = table[0];
+    document.title = `RESULTAT: ${win.name} vinner`;
+    stage.innerHTML = `
+      <div class="panel center">
+        <p class="eyebrow">Slutresultat</p>
+        <h2 class="winner">RESULTAT: ${esc(win.name)} vinner</h2>
+        ${standingsHtml(table)}
+        <p class="muted">mål ${state.target} p</p>
+      </div>`;
+    return;
+  }
+  const turn = state.turn ? findPlayer(state, state.turn.token) : null;
+  document.title = `Oddsen live — ${table.map((player) => `${player.name} ${player.score}`).join(' – ')}`;
+  stage.innerHTML = `
+    <div class="panel center">
+      <p class="eyebrow">Live · rum ${esc(play.code)}</p>
+      <h2>${table.map((player) => `${esc(player.name)} ${player.score}`).join(' – ')}</h2>
+      <p class="muted">mål ${state.target} p · ${turn ? `${esc(turn.name)} slår` : state.phase === PHASE.LOBBY ? 'väntar i lobbyn' : '…'}</p>
     </div>`;
 }
 
@@ -809,8 +1082,15 @@ function boot() {
   const params = new URLSearchParams(location.search);
   const playCode = (params.get('play') ?? '').toUpperCase();
 
-  if (params.has('host')) {
+  const duelCode = (params.get('duel') ?? '').toUpperCase();
+  const watchCode = (params.get('watch') ?? '').toUpperCase();
+
+  if (params.has('watch') && /^[A-Z0-9]{4}$/.test(watchCode)) {
+    startWatch(watchCode);
+  } else if (params.has('host')) {
     startHost();
+  } else if (/^[A-Z0-9]{4}$/.test(duelCode)) {
+    startDuel(duelCode);
   } else if (/^[A-Z0-9]{4}$/.test(playCode)) {
     startPlayer(playCode);
   } else {
